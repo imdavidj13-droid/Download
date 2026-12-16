@@ -35,6 +35,52 @@ try
         Check(!File.Exists(transfer.PartialPath),"Partial file remains after success.");
     }
     finally{listener.Stop();}
-    Console.WriteLine("Settings and HTTP transfer smoke checks passed.");
+    var history=new DownloadHistory(folder);
+    var record=new DownloadItem("test.bin","Other","10 B",50,"—","—",TransferState.Paused,"https://example.com/test.bin"){Destination=Path.Combine(folder,"restore.bin"),Bytes=10};
+    history.Save(new[]{record});
+    Check(new DownloadHistory(folder).Load().Single()==record,"History round-trip failed.");
+    var recoveryListener=new TcpListener(IPAddress.Loopback,0);recoveryListener.Start();
+    try
+    {
+        var port=((IPEndPoint)recoveryListener.LocalEndpoint).Port;
+        var uri=new Uri("http://127.0.0.1:"+port+"/resume.bin");
+        var target=Path.Combine(folder,"resume.bin");
+        var id=Guid.NewGuid();
+        var payload=Encoding.ASCII.GetBytes("0123456789");
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var server=Task.Run(async()=>{
+            for(int n=0;n<2;n++)
+            {
+                using var peer=await recoveryListener.AcceptTcpClientAsync(timeout.Token);
+                await using var stream=peer.GetStream();
+                using var reader=new StreamReader(stream,Encoding.ASCII,false,1024,true);
+                var headers=new List<string>();
+                while(await reader.ReadLineAsync(timeout.Token) is {Length:>0} line)headers.Add(line);
+                if(n==0)
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"resume\"\r\nConnection: close\r\n\r\n"),timeout.Token);
+                    await stream.WriteAsync(payload.AsMemory(0,5),timeout.Token);
+                }
+                else
+                {
+                    Check(headers.Any(h=>h.Equals("Range: bytes=5-",StringComparison.OrdinalIgnoreCase)),"Expected resume range.");
+                    Check(headers.Any(h=>h.Equals("If-Range: \"resume\"",StringComparison.OrdinalIgnoreCase)),"Expected strong validator.");
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\nETag: \"resume\"\r\nConnection: close\r\n\r\n"),timeout.Token);
+                    await stream.WriteAsync(payload.AsMemory(5),timeout.Token);
+                }
+            }
+        });
+        var first=new HttpTransfer(uri,target,id);
+        try{await first.RunAsync(settings,_=>{},timeout.Token);throw new Exception("Truncated transfer unexpectedly succeeded.");}
+        catch(IOException){}catch(HttpRequestException){}
+        var restored=new HttpTransfer(uri,target,id);
+        Check(restored.RecoverableBytes==5,"Expected five verified checkpoint bytes.");
+        await restored.RunAsync(settings,_=>{},timeout.Token);
+        await server;
+        Check(File.ReadAllBytes(target).SequenceEqual(payload),"Resumed file differs.");
+        Check(!File.Exists(restored.PartialPath),"Partial file remains.");
+    }
+    finally{recoveryListener.Stop();}
+    Console.WriteLine("Settings, history, HTTP and restart recovery smoke checks passed.");
 }
 finally{Directory.Delete(folder,true);}
