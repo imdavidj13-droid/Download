@@ -77,8 +77,9 @@ public sealed partial class MainWindow
                     var choice=choices[index];
                     media=new(index,choice.Height,choice.Rate,output.SelectedIndex==1);
                 }
-                var filename=CleanDownloadName(name.Text,leaf,stream?(media!.AudioOnly?".m4a":".mp4"):null);
+                var filename=CleanDownloadName(name.Text,leaf,null);
                 if(stream)filename=Path.ChangeExtension(filename,media!.AudioOnly?".m4a":".mp4");
+                if(Path.GetFileNameWithoutExtension(filename).Length==0)throw new FormatException("Enter a filename.");
                 accepted=QueueDownload(uri,filename,media,folder.Text.Trim(),category.SelectedItem as string,immediate,deadline);
                 if(!closed)win.Close();
             }
