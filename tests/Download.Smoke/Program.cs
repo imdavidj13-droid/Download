@@ -81,6 +81,26 @@ try
         Check(!File.Exists(restored.PartialPath),"Partial file remains.");
     }
     finally{recoveryListener.Stop();}
+    var migrationFolder=Path.Combine(folder,"migration");
+    Directory.CreateDirectory(migrationFolder);
+    var legacy=Path.Combine(migrationFolder,"history-v1.json");
+    File.WriteAllText(legacy,System.Text.Json.JsonSerializer.Serialize(new{Version=1,Items=new[]{record}}));
+    var migrated=new DownloadHistory(migrationFolder);
+    Check(migrated.Load().Single()==record,"Legacy history migration failed.");
+    Check(File.Exists(legacy)&&File.Exists(migrated.Location),"Migration must retain original and create database.");
+    migrated.Save(Array.Empty<DownloadItem>());
+    Check(new DownloadHistory(migrationFolder).Load().Count==0,"Deleted history must not be reimported.");
+    var now=DateTimeOffset.UtcNow;
+    var firstQueued=record with{Id=Guid.NewGuid(),State=TransferState.Queued,StartRequested=true,Priority=DownloadPriority.Normal,AddedAt=now.AddMinutes(-2)};
+    var high=firstQueued with{Id=Guid.NewGuid(),Priority=DownloadPriority.High,AddedAt=now};
+    var future=high with{Id=Guid.NewGuid(),NotBefore=now.AddHours(1)};
+    var held=high with{Id=Guid.NewGuid(),StartRequested=false};
+    var queued=new[]{firstQueued,high,future,held};
+    var known=queued.Select(x=>x.Id).ToArray();
+    Check(QueuePolicy.Next(queued,Array.Empty<Guid>(),known,now)?.Id==high.Id,"Priority scheduling failed.");
+    Check(QueuePolicy.Next(queued,new[]{high.Id},known,now)?.Id==firstQueued.Id,"Active or scheduled job selected incorrectly.");
+    Check(QueuePolicy.Next(queued,new[]{high.Id,firstQueued.Id},known,now)==null,"Held or future job selected.");
+    Check(QueuePolicy.Next(queued,new[]{high.Id,firstQueued.Id},known,now.AddHours(2))?.Id==future.Id,"Due schedule not selected.");
     await SegmentedSmoke.Run(folder,settings);
     Console.WriteLine("Settings, history, HTTP, restart recovery and segmented smoke checks passed.");
 }
