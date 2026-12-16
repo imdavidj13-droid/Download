@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     }
     internal void ApplyStartupVisibility(bool startup)
     {
+        App.Trace($"Startup {startup}, tray {tray?.Available}");
         if(startup&&preferences.Current.StartMinimized&&tray?.Available==true)HideToTray();
     }
     void HideToTray()

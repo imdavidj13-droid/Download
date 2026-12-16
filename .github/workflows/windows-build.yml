@@ -40,6 +40,22 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Compile desktop verification tools
+        run: dotnet build tests/Download.Smoke/Download.Smoke.csproj -c Release
+      - name: Publish self-contained x64 preview
+        run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:Version=0.6.${{ github.run_number }} -o artifacts/Download
+      - name: Include app-local Visual C++ libraries
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt=Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if(!$crt){throw "Missing Visual C++ redistribution directory"}
+          Copy-Item "$($crt.FullName)\*.dll" artifacts/Download/ -Force
+      - name: Verify desktop launch and queue before packaging
+        run: |
+          ./packaging/check-desktop.ps1 -Target (Resolve-Path artifacts/Download).Path
+          if ($LASTEXITCODE) { throw "Desktop test failed" }
+          Move-Item "$env:LOCALAPPDATA\Download" "$env:RUNNER_TEMP\desktop-check"
       - name: Prepare local media test tools
         shell: pwsh
         run: |
@@ -62,13 +78,6 @@ jobs:
           node tests/browser/playback.cjs
       - name: Run core settings and HTTP smoke checks
         run: dotnet run --project tests/Download.Smoke/Download.Smoke.csproj -c Release
-      - name: Publish self-contained x64 preview
-        run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:Version=0.6.${{ github.run_number }} -o artifacts/Download
-      - name: Verify desktop launch and queue before packaging
-        run: |
-          ./packaging/check-desktop.ps1 -Target (Resolve-Path artifacts/Download).Path
-          if ($LASTEXITCODE) { throw "Desktop test failed" }
-          Move-Item "$env:LOCALAPPDATA\Download" "$env:RUNNER_TEMP\desktop-check"
       - name: Validate Chromium extension scripts
         shell: pwsh
         run: |
@@ -97,7 +106,7 @@ jobs:
           path: dist/
           if-no-files-found: error
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     permissions:
       contents: write

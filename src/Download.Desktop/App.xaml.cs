@@ -43,6 +43,6 @@ public partial class App : Application
         window.Closed+=(_,_)=>{registration.Unregister(null);activation.Dispose();};
         window.Activate();
         Trace("Activated");
-        window.ApplyStartupVisibility(Environment.GetCommandLineArgs().Contains("--startup",StringComparer.OrdinalIgnoreCase));
+        window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>window.ApplyStartupVisibility(Environment.GetCommandLineArgs().Contains("--startup",StringComparer.OrdinalIgnoreCase)));
     }
 }
