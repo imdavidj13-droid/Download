@@ -47,6 +47,29 @@ public sealed partial class MainWindow
         Find(popup)?.Hide();
         await open.WaitAsync(TimeSpan.FromSeconds(4));
     }
+    async Task ReviewButtonStates(string basis)
+    {
+        var button=Action("Start download",()=>{},true);
+        var host=new Window{Title="Lumen button review"};
+        host.AppWindow.Resize(new Windows.Graphics.SizeInt32(360,180));
+        var panel=new StackPanel{Padding=new Thickness(24),Background=B("window"),RequestedTheme=Dark?ElementTheme.Dark:ElementTheme.Light};
+        panel.Children.Add(button);host.Content=panel;
+        try
+        {
+            host.Activate();await Task.Delay(250);
+            button.ApplyTemplate();
+            var hover=(SolidColorBrush)button.Resources["ButtonBackgroundPointerOver"];
+            var pressed=(SolidColorBrush)button.Resources["ButtonBackgroundPressed"];
+            var accent=B("accent").Color;
+            if(hover.Color==accent||pressed.Color==hover.Color||hover.Color==Windows.UI.Colors.White)
+                throw new Exception("Invalid accent button states in "+basis);
+            if(!VisualStateManager.GoToState(button,"PointerOver",false))throw new Exception("Button hover state unavailable.");
+            await Snapshot(panel,"Lumen-Button-Hover-"+basis);
+            if(!VisualStateManager.GoToState(button,"Pressed",false))throw new Exception("Button pressed state unavailable.");
+            await Snapshot(panel,"Lumen-Button-Pressed-"+basis);
+        }
+        finally{host.Close();}
+    }
     internal async void RunReview()
     {
         try
@@ -63,6 +86,7 @@ public sealed partial class MainWindow
             selected=items[0];
             marked.Add(selected.Id);Refresh();
             await Snapshot(root,"Lumen-Dark");
+            await ReviewButtonStates("Dark");
             root.Width=double.NaN;root.Height=double.NaN;
             ShowProgress(selected.Id);
             await Snapshot((FrameworkElement)progressWindows[selected.Id].Window.Content,"Lumen-Progress");
@@ -71,6 +95,7 @@ public sealed partial class MainWindow
             await ReviewDialog(AddUrl(),"Lumen-Add");
             theme.Select("light");BuildShell();root.Width=1440;root.Height=900;
             await Snapshot(root,"Lumen-Light");
+            await ReviewButtonStates("Light");
             root.Width=1024;root.Height=740;
             await Snapshot(root,"Lumen-Compact");
             Environment.Exit(0);
