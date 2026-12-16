@@ -21,6 +21,15 @@
     }
     return null;
   }
+  function uniqueXMediaKey(values) {
+    const keys=new Set(values.map(xMediaKey).filter(Boolean));
+    return keys.size===1?[...keys][0]:null;
+  }
+  function isXVideoSource(value) {
+    const url=safeUrl(value);
+    return !!url&&url.hostname==="video.twimg.com"&&!!xMediaKey(value)&&
+      !/\/(?:aud|audio)\//i.test(url.pathname);
+  }
   function progressiveX(value) {
     const url=safeUrl(value);
     return url?.hostname==="video.twimg.com" &&
@@ -50,6 +59,6 @@
     try{name=decodeURIComponent(name);}catch{}
     return (name||format).slice(0,100);
   }
-  global.LumenMedia={safeUrl,classify,label,xMediaKey,progressiveX};
+  global.LumenMedia={safeUrl,classify,label,xMediaKey,progressiveX,uniqueXMediaKey,isXVideoSource};
   if(typeof module!=="undefined")module.exports=global.LumenMedia;
 })(globalThis);
