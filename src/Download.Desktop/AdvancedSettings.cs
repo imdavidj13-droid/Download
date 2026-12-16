@@ -41,8 +41,8 @@ public sealed partial class MainWindow
         Page("General",startup,minimized,trayClose,auto,Info("Windows startup is opt-in. Exit Lumen from the tray to pause active transfers and close the process."));
         Page("Downloads",folder,category,resume,Info("Existing files are never overwritten. Verified partial files can be recovered after reopening Lumen."));
         Page("Connection",active,connections,timeout,retries,speed,proxy,Info("Parallel transfers require a file of at least 8 MiB and verified byte ranges. With a bandwidth cap, Lumen uses one connection. Custom proxies are planned."));
-        Page("Browser integration",browser,Info(BrowserStatus()),Info("Chrome and Edge development extensions require local native-host registration. Browser requests require desktop confirmation. Automatic interception is not enabled yet."));
-        Page("Video and audio",Info("Planned: resolution, formats, audio extraction, popup placement and site exclusions. Not connected yet."));
+        Page("Browser integration",browser,Info(BrowserStatus()),Info("Chrome and Edge development extensions require local native-host registration. Browser requests require desktop confirmation. Direct media sources can be detected automatically. Browser-specific detection preferences and exclusions are configured in the extension. Automatic interception is not enabled yet."));
+        Page("Video and audio",Info("The Chromium extension detects direct video sources and HLS/DASH manifests. Stream assembly, quality selection and audio extraction are pending."));
         Page("Categories",Info("Automatic routing uses built-in file extension categories. Custom categories and paths are planned."));
         Page("Queues and scheduler",Info("The concurrency limit applies to active HTTP downloads. Use Scheduler to set a queued download’s priority and earliest start time. Schedules run while Lumen is open."));
         Page("Notifications",complete,errors,progress,Info("Windows notification settings may suppress tray alerts. Custom sounds are planned."));
