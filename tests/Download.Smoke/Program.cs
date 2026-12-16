@@ -9,7 +9,7 @@ Directory.CreateDirectory(folder);
 try
 {
     var store=new SettingsStore(folder);
-    var settings=new DownloadSettings{Destination=folder,MaxActive=4,RetryCount=0,IdleTimeoutSeconds=10,UseSystemProxy=false};
+    var settings=new DownloadSettings{Destination=folder,MaxActive=4,ConnectionsPerFile=1,RetryCount=0,IdleTimeoutSeconds=10,UseSystemProxy=false};
     store.Save(settings);
     Check(new SettingsStore(folder).Current==settings,"Settings round-trip failed.");
     try{store.Save(settings with{MaxActive=0});throw new Exception("Invalid settings accepted.");}catch(FormatException){}
@@ -81,6 +81,7 @@ try
         Check(!File.Exists(restored.PartialPath),"Partial file remains.");
     }
     finally{recoveryListener.Stop();}
-    Console.WriteLine("Settings, history, HTTP and restart recovery smoke checks passed.");
+    await SegmentedSmoke.Run(folder,settings);
+    Console.WriteLine("Settings, history, HTTP, restart recovery and segmented smoke checks passed.");
 }
 finally{Directory.Delete(folder,true);}
