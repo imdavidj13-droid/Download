@@ -152,22 +152,34 @@ public sealed partial class MainWindow
                 }
                 name=Path.ChangeExtension(name,media.AudioOnly?".m4a":".mp4");
             }
-            if(deadline.IsCancellationRequested||closing)return false;
-            if(p.SkipDuplicates&&items.Any(x=>x.Source==uri.AbsoluteUri&&x.Media==media&&(x.State!=TransferState.Completed||File.Exists(x.Destination))))
-            {
-                await Notice("Already added","This source and output are already in your downloads.");return false;
-            }
-            var rule=DownloadRules.Categories(p.CategoryRules).FirstOrDefault(r=>r.Types.Contains(Path.GetExtension(name).TrimStart('.').ToLowerInvariant()));
-            var category=rule?.Name??Category(name);
-            var folder=customFolder??rule?.Folder??(p.RouteCategories?Path.Combine(p.Destination,category):p.Destination);
-            var destination=Path.Combine(folder,name);
-            for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
-                destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
-            selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Media=media,Destination=destination,StartRequested=immediate.IsChecked==true};
-            transfers.Add(selected.Id,new HttpTransfer(uri,destination,selected.Id));items.Add(selected);filter="All downloads";
-            if(!SaveHistory()){transfers.Remove(selected.Id);var removedId=selected.Id;items.Remove(selected);selected=null;SaveHistory();RefreshProgressWindow(removedId);Refresh();await Notice("Cannot save download","Local history is unavailable. The transfer was not started.");return false;}Refresh();
-            Pump();return true;
+            return QueueDownload(uri,name,media,customFolder,null,immediate.IsChecked==true,deadline);
         }catch(Exception e){await Notice("Could not add download",e.Message);return false;}
+    }
+    bool QueueDownload(Uri uri,string name,MediaSelection? media,string? customFolder,string? customCategory,bool start,CancellationToken deadline)
+    {
+        deadline.ThrowIfCancellationRequested();
+        if(closing)throw new InvalidOperationException("Lumen is closing.");
+        var p=preferences.Current;
+        if(p.SkipDuplicates&&items.Any(x=>x.Source==uri.AbsoluteUri&&x.Media==media&&(x.State!=TransferState.Completed||File.Exists(x.Destination))))
+            throw new InvalidOperationException("This source and output are already in your downloads.");
+        var rule=DownloadRules.Categories(p.CategoryRules).FirstOrDefault(r=>r.Types.Contains(Path.GetExtension(name).TrimStart('.').ToLowerInvariant()));
+        var category=customCategory??rule?.Name??Category(name);
+        var folder=customFolder??rule?.Folder??(p.RouteCategories?Path.Combine(p.Destination,category):p.Destination);
+        if(!Path.IsPathFullyQualified(folder))throw new FormatException("Choose an absolute destination folder.");
+        var destination=Path.Combine(folder,name);
+        for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
+            destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
+        var previous=selected;
+        var item=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Media=media,Destination=destination,StartRequested=start};
+        transfers.Add(item.Id,new HttpTransfer(uri,destination,item.Id));items.Add(item);
+        if(!SaveHistory())
+        {
+            transfers.Remove(item.Id);items.Remove(item);selected=previous;
+            throw new IOException("Local history is unavailable. The transfer was not started.");
+        }
+        selected=item;filter="All downloads";
+        if(!hidden)Refresh();else UpdateTray();
+        Pump();return true;
     }
     void Pump()
     {
