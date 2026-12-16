@@ -5,6 +5,8 @@ public sealed record DownloadSettings
     public int SchemaVersion {get;init;} = 1;
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
     public string CategoryRules {get;init;}="";
+    public Dictionary<string,string> CategoryDestinations {get;init;}=new();
+    public bool SkipBrowserConfirmation {get;init;}
     public string QueueRules {get;init;}="";
     public int RetentionDays {get;init;}
     public bool Sound {get;init;}=true;
@@ -36,10 +38,27 @@ public sealed record DownloadSettings
     public bool ShowSidebar {get;init;} = true;
     public bool ShowInspector {get;init;} = true;
     public bool Cards {get;init;} = false;
+    public string FolderForCategory(string category)
+    {
+        var remembered=CategoryDestinations.FirstOrDefault(pair=>pair.Key.Equals(category,StringComparison.OrdinalIgnoreCase)).Value;
+        var rule=DownloadRules.Categories(CategoryRules).FirstOrDefault(r=>r.Name.Equals(category,StringComparison.OrdinalIgnoreCase));
+        return remembered??rule?.Folder??(RouteCategories?Path.Combine(Destination,category):Destination);
+    }
+    public DownloadSettings RememberCategory(string category,string folder)
+    {
+        var destinations=new Dictionary<string,string>(CategoryDestinations,StringComparer.OrdinalIgnoreCase){[category]=Path.GetFullPath(folder)};
+        if(!Path.IsPathFullyQualified(folder))throw new FormatException("Choose an absolute destination folder.");
+        return (this with{CategoryDestinations=destinations}).Validate();
+    }
     public DownloadSettings Validate()
     {
         if(CategoryRules==null||QueueRules==null||RetentionDays is <0 or >3650)throw new FormatException("Invalid rules or retention period.");
         DownloadRules.Categories(CategoryRules);
+        if(CategoryDestinations==null||CategoryDestinations.Count>128||
+           CategoryDestinations.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=CategoryDestinations.Count||
+           CategoryDestinations.Any(pair=>!System.Text.RegularExpressions.Regex.IsMatch(pair.Key,@"^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$")||
+               string.IsNullOrWhiteSpace(pair.Value)||!Path.IsPathFullyQualified(pair.Value)))
+            throw new FormatException("Invalid remembered category destination.");
         DownloadRules.Queues(QueueRules);
         if(GlobalKiB is <0 or >1000000 || SiteLimits==null || SiteLimits.Any(p=>Uri.CheckHostName(p.Key)==UriHostNameType.Unknown||p.Value is <1 or >32))
             throw new FormatException("Invalid bandwidth or website connection limit.");
