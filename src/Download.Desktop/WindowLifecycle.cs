@@ -12,7 +12,7 @@ public sealed partial class MainWindow
     void InitializeLifecycle()
     {
         tray=new TrayIcon(WindowNative.GetWindowHandle(this),id=>DispatcherQueue.TryEnqueue(()=>TrayCommand(id)));
-        AppWindow.Closing+=(_,e)=>
+        AppWindow.Closing+=(sender,e)=>
         {
             if(exitAuthorized)return;
             e.Cancel=true;
