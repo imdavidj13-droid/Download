@@ -1,0 +1,13 @@
+const assert=require("node:assert/strict");
+const {classify,safeUrl,label}=require("../../browser/chromium/media-detector.js");
+assert.equal(classify("https://cdn.example/video.mp4?token=example",[],"media").format,"MP4");
+assert.equal(classify("https://cdn.example/video?id=1",[{name:"Content-Type",value:"video/webm; charset=binary"}],"media").format,"WebM");
+assert.equal(classify("https://cdn.example/master.m3u8",[],"xmlhttprequest").kind,"hls");
+assert.equal(classify("https://cdn.example/manifest",[{name:"content-type",value:"application/dash+xml"}],"xmlhttprequest").kind,"dash");
+assert.equal(classify("https://cdn.example/part.mp4",[],"xmlhttprequest"),null);
+assert.equal(classify("https://cdn.example/chunk.m4s",[],"media"),null);
+assert.equal(classify("https://cdn.example/chunk.ts",[{name:"content-type",value:"video/mp2t"}],"media"),null);
+assert.equal(safeUrl("blob:https://example.com/id"),null);
+assert.equal(safeUrl("https://user:pass@example.com/video.mp4"),null);
+assert.equal(label("https://cdn.example/video.mp4?private=token","MP4"),"video.mp4");
+console.log("Media classification tests passed.");
