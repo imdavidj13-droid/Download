@@ -5,6 +5,7 @@
   let family=null,menuVideo=null,menuIdentity=null;
   const associations=new WeakMap();
   const observedTiming=new Map();
+  let lastTimingScan=0;
   const sourceTTL=30*60*1000;
   try{performance.setResourceTimingBufferSize(2000);}catch{}
   const reasons=new WeakMap();
@@ -21,8 +22,9 @@
     if(protectedVideo(v))return null;
     const u=LumenMedia.safeUrl(v.currentSrc||v.src||"");
     if(!u||excluded.some(h=>u.hostname===h||u.hostname.endsWith("."+h))||types.includes(/\.([a-z0-9]+)$/i.exec(u.pathname)?.[1]?.toLowerCase()))return null;
-    const kind=LumenMedia.classify(u.href,[],"media")||candidates.find(c=>c.url===u.href&&c.kind==="direct");
-    return kind?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format)+(v.videoHeight&&kind.kind==="direct"?" · "+v.videoWidth+"×"+v.videoHeight:""),network:false}:null;
+    const ownKind=LumenMedia.classify(u.href,[],"media");
+    const kind=ownKind||candidates.find(c=>c.url===u.href&&c.kind==="direct");
+    return kind?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format)+(v.videoHeight&&kind.kind==="direct"?" · "+v.videoWidth+"×"+v.videoHeight:""),network:!ownKind}:null;
   }
   function excludedHere(){return excluded.some(h=>location.hostname===h||location.hostname.endsWith("."+h));}
   function closeMenu(){menu?.remove();menu=null;menuVideo=null;menuIdentity=null;}
@@ -56,6 +58,8 @@
   function timingSources(){
     if(!xSite)return [];
     const now=Date.now();
+    if(now-lastTimingScan>=750){
+    lastTimingScan=now;
     for(const entry of performance.getEntriesByType("resource")){
       if(!LumenMedia.xMediaKey(entry.name)||entry.responseStatus>=400||!LumenMedia.isXVideoSource(entry.name))continue;
       const type=LumenMedia.classify(entry.name,[],"xmlhttprequest");
@@ -63,6 +67,7 @@
       // Use the original request timestamp; polling must not renew old URLs.
       const seen=performance.timeOrigin+entry.startTime;
       if(now-seen<sourceTTL)observedTiming.set(entry.name,{url:entry.name,...type,timing:true,seen});
+    }
     }
     for(const [url,item] of observedTiming)if(now-item.seen>=sourceTTL||!allowedSource(item))observedTiming.delete(url);
     while(observedTiming.size>256)observedTiming.delete(observedTiming.keys().next().value);
@@ -81,7 +86,7 @@
       // Exact media IDs are sufficient even when the player has paused, ended
       // or is waiting for metadata. Never guess from unrelated timeline posts.
       if(!key)return [];
-      const found=[...timingSources(),...candidates.filter(c=>LumenMedia.isXVideoSource(c.url)).map(c=>({...c,network:true}))];
+      const found=[...timingSources(),...candidates.filter(c=>LumenMedia.isXVideoSource(c.url)&&Date.now()-c.seen<sourceTTL).map(c=>({...c,network:true}))];
       return [...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key&&allowedSource(c)).map(c=>[c.url,c])).values()];
     }
     if(!(v.currentSrc.startsWith("blob:")||workerMedia(v)))return [];
@@ -247,7 +252,7 @@
     }
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
-  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];observedTiming.clear();family=null;schedule();fetchCandidates();}
+  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];observedTiming.clear();lastTimingScan=0;family=null;schedule();fetchCandidates();}
   const defaults={diagnostics:false,videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[]};
   chrome.storage.local.get(defaults).then(updateSettings);
   chrome.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if("diagnostics" in changes)diagnostics=changes.diagnostics.newValue===true;
