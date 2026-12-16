@@ -29,9 +29,10 @@ public sealed partial class MainWindow : Window
         showSidebar = preferences.Current.ShowSidebar;
         cards = preferences.Current.Cards;
         RestoreHistory();
-        Closed += (_,_) => { closing=true; foreach(var run in running.Values) run.Cancel(); SaveHistory(); };
+        Closed += (_,_) => { closing=true; queueTimer?.Stop(); foreach(var run in running.Values) run.Cancel(); SaveHistory(); };
         selected = items.FirstOrDefault();
         BuildShell();
+        InitializeQueueTimer();
     }
     SolidColorBrush B(string token) => theme.Brush(token);
     TextBlock T(string text, string token="text", double? size=null) => new() { Text=text, Foreground=B(token), FontSize=size??theme.Current.FontSize, VerticalAlignment=VerticalAlignment.Center, TextTrimming=TextTrimming.CharacterEllipsis };
@@ -52,7 +53,7 @@ public sealed partial class MainWindow : Window
         var top = new StackPanel { Spacing=8, Padding=new Thickness(12) };
         var toolbar = new CommandBar { Background=B("surface"), DefaultLabelPosition=CommandBarDefaultLabelPosition.Right };
         void Cmd(string label, Action action) { var b = new AppBarButton { Label=label, Foreground=B("text") }; b.Click+=(_,_)=>action(); toolbar.PrimaryCommands.Add(b); }
-        Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; SaveHistory(); Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Scheduler",()=>_ = Notice("Scheduler","Scheduling is not connected yet.")); Cmd("Queues",()=>SetFilter("Queued"));
+        Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; SaveHistory(); Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Scheduler",()=>_ = QueueSettings()); Cmd("Queues",()=>{SetFilter("Queued");_ = QueueSettings();});
         var bar = new Grid();
         bar.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         bar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -130,7 +131,7 @@ public sealed partial class MainWindow : Window
         {
             details.Children.Add(new TextBlock{Text=s.Name,TextWrapping=TextWrapping.Wrap,FontSize=16,Foreground=B("text")});
             details.Children.Add(Progress(s));
-            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Category",s.Category),("Source",string.IsNullOrEmpty(s.Source)?"Not available":s.Source)})
+            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":s.Source)})
             {details.Children.Add(T(value.Item1,"mutedText",12));details.Children.Add(new TextBlock{Text=value.Item2,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});}
             if(s.Destination is not null) details.Children.Add(new TextBlock{Text=s.Destination,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});
             if(s.Error is not null) details.Children.Add(new TextBlock{Text=s.Error,TextWrapping=TextWrapping.Wrap,Foreground=B("error")});
