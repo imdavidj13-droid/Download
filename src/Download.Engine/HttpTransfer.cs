@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Net;
 using System.Net.Http.Headers;
 using Download.Core;
@@ -13,10 +14,41 @@ public sealed class HttpTransfer
     string? strongTag;
     Uri? representation;
     long? previousTotal;
-    public HttpTransfer(Uri source,string destination)
+    string CheckpointPath => PartialPath+".json";
+    public long RecoverableBytes {get;private set;}
+    sealed record Checkpoint(string Source,string Effective,string Tag,long? Total,long Bytes);
+    public HttpTransfer(Uri source,string destination,Guid? transferId=null)
     {
         if(source.Scheme is not ("http" or "https")||!string.IsNullOrEmpty(source.UserInfo))throw new ArgumentException("Only HTTP(S) URLs without embedded credentials are supported.");
-        uri=source;Destination=destination;PartialPath=destination+"."+Guid.NewGuid().ToString("N")+".part";
+        uri=source;Destination=destination;PartialPath=destination+"."+(transferId??Guid.NewGuid()).ToString("N")+".part";
+        RecoverCheckpoint();
+    }
+    void RecoverCheckpoint()
+    {
+        try
+        {
+            if(!File.Exists(CheckpointPath)||!File.Exists(PartialPath))return;
+            var cp=JsonSerializer.Deserialize<Checkpoint>(File.ReadAllText(CheckpointPath));
+            if(cp is null||cp.Source!=uri.AbsoluteUri||cp.Bytes<0||cp.Total<cp.Bytes||
+               new FileInfo(PartialPath).Length<cp.Bytes||!Uri.TryCreate(cp.Effective,UriKind.Absolute,out var effective)||
+               !EntityTagHeaderValue.TryParse(cp.Tag,out var tag)||tag.IsWeak||tag.Tag=="*")return;
+            strongTag=cp.Tag;representation=effective;previousTotal=cp.Total;RecoverableBytes=cp.Bytes;
+        }
+        catch { strongTag=null;representation=null;previousTotal=null;RecoverableBytes=0; }
+    }
+    void InvalidateCheckpoint()
+    {
+        strongTag=null;representation=null;previousTotal=null;RecoverableBytes=0;
+        File.Delete(CheckpointPath);
+    }
+    void SaveCheckpoint(FileStream file,long received)
+    {
+        if(strongTag is null||representation is null)return;
+        file.Flush(flushToDisk:true);
+        var cp=new Checkpoint(uri.AbsoluteUri,representation.AbsoluteUri,strongTag,previousTotal,received);
+        File.WriteAllText(CheckpointPath+".tmp",JsonSerializer.Serialize(cp));
+        File.Move(CheckpointPath+".tmp",CheckpointPath,true);
+        RecoverableBytes=received;
     }
     public async Task RunAsync(DownloadSettings settings,Action<TransferProgress> report,CancellationToken cancellation)
     {
@@ -33,7 +65,8 @@ public sealed class HttpTransfer
     }
     async Task TransferAsync(HttpClient client,DownloadSettings settings,Action<TransferProgress> report,CancellationToken cancellation)
     {
-        long offset=settings.ResumePartial&&strongTag!=null&&File.Exists(PartialPath)?new FileInfo(PartialPath).Length:0;
+        long offset=settings.ResumePartial&&strongTag!=null&&File.Exists(PartialPath)?Math.Min(RecoverableBytes,new FileInfo(PartialPath).Length):0;
+        if(offset>0){using var trim=new FileStream(PartialPath,FileMode.Open,FileAccess.Write,FileShare.None);trim.SetLength(offset);}
         using var request=new HttpRequestMessage(HttpMethod.Get,uri);
         request.Headers.AcceptEncoding.ParseAdd("identity");
         if(offset>0){request.Headers.Range=new RangeHeaderValue(offset,null);request.Headers.IfRange=new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(strongTag!));}
@@ -41,7 +74,7 @@ public sealed class HttpTransfer
         timeout.CancelAfter(TimeSpan.FromSeconds(settings.IdleTimeoutSeconds));
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
         if(response.StatusCode==HttpStatusCode.RequestedRangeNotSatisfiable&&offset>0)
-        {strongTag=null;throw new IOException("Resume range rejected; retry will restart safely.");}
+        {InvalidateCheckpoint();throw new IOException("Resume range rejected; retry will restart safely.");}
         response.EnsureSuccessStatusCode();
         if(response.Content.Headers.ContentEncoding.Any(x=>!x.Equals("identity",StringComparison.OrdinalIgnoreCase)))throw new IOException("Unexpected encoded response.");
         var range=response.Content.Headers.ContentRange;
@@ -51,14 +84,14 @@ public sealed class HttpTransfer
         if(response.StatusCode==HttpStatusCode.PartialContent)
         {
             if(offset<=0||range?.From!=offset||range.To is null||range.Length is null||range.To!=range.Length-1||etag is null||etag.IsWeak||etag.ToString()!=strongTag||effective!=representation||previousTotal!=range.Length)
-            {strongTag=null;throw new IOException("Resume representation changed; retry will restart safely.");}
+            {InvalidateCheckpoint();throw new IOException("Resume representation changed; retry will restart safely.");}
             total=range.Length;
         }
         else
         {
             if(response.StatusCode!=HttpStatusCode.OK)throw new IOException("Unexpected response status.");
             offset=0;total=response.Content.Headers.ContentLength;
-            strongTag=null;representation=null;previousTotal=null;
+            InvalidateCheckpoint();
         }
         await using var source=await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
         long received=offset;
@@ -66,7 +99,10 @@ public sealed class HttpTransfer
         var buffer=new byte[128*1024];
         await using(var output=new FileStream(PartialPath,offset>0?FileMode.Append:FileMode.Create,FileAccess.Write,FileShare.None,buffer.Length,true))
         {
-            if(offset==0){strongTag=etag is {IsWeak:false}?etag.ToString():null;representation=effective;previousTotal=total;}
+            if(offset==0){strongTag=etag is {IsWeak:false}&&etag.Tag!="*"?etag.ToString():null;representation=effective;previousTotal=total;}
+            long lastCheckpoint=received;double lastCheckpointTime=0;
+            try
+            {
             report(new(received,total,0));
             while(true)
             {
@@ -75,22 +111,27 @@ public sealed class HttpTransfer
                 timeout.CancelAfter(Timeout.InfiniteTimeSpan);
                 if(count==0)break;
                 received+=count;
-                if(total.HasValue&&received>total.Value){strongTag=null;throw new IOException("Response exceeds expected length.");}
+                if(total.HasValue&&received>total.Value){InvalidateCheckpoint();throw new IOException("Response exceeds expected length.");}
                 await output.WriteAsync(buffer.AsMemory(0,count),cancellation).ConfigureAwait(false);
                 if(settings.SpeedLimitKiB>0)
                 {
                     var wait=(received-offset)/(settings.SpeedLimitKiB*1024.0)-watch.Elapsed.TotalSeconds;
                     if(wait>0)await Task.Delay(TimeSpan.FromSeconds(wait),cancellation).ConfigureAwait(false);
                 }
+                if(received-lastCheckpoint>=4*1024*1024||watch.Elapsed.TotalSeconds-lastCheckpointTime>=2)
+                {SaveCheckpoint(output,received);lastCheckpoint=received;lastCheckpointTime=watch.Elapsed.TotalSeconds;}
                 if(watch.Elapsed.TotalSeconds-lastReport>=.25)
                 {lastReport=watch.Elapsed.TotalSeconds;report(new(received,total,(received-offset)/Math.Max(.001,lastReport)));}
             }
             await output.FlushAsync(cancellation).ConfigureAwait(false);
             if(total.HasValue&&received!=total.Value)throw new IOException("Incomplete response.");
+            }
+            finally { if(strongTag is not null)SaveCheckpoint(output,output.Length); }
         }
         cancellation.ThrowIfCancellationRequested();
         File.Move(PartialPath,Destination,false);
+        try{File.Delete(CheckpointPath);}catch(IOException){}catch(UnauthorizedAccessException){}
         report(new(received,received,0));
     }
-    public void DiscardPartial(){if(File.Exists(PartialPath))File.Delete(PartialPath);}
+    public void DiscardPartial(){InvalidateCheckpoint();File.Delete(PartialPath);File.Delete(CheckpointPath+".tmp");}
 }
