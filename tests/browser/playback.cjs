@@ -37,7 +37,14 @@ async function run(){
     await page.waitForTimeout(1800);
     assert(await worker.evaluate(async()=>Object.values(await chrome.storage.session.get(null)).some(v=>v.items?.some(x=>x.kind==="hls"))),"Missing network manifest");
     assert(await overlay(),"No overlay on playing blob video");
-    console.log("Verified Chromium playback, direct and blob overlays, HLS request detection.");
+    await page.evaluate(()=>document.querySelector("video").pause());
+    await page.waitForTimeout(2300);
+    assert(await overlay(),"Network-backed download button disappeared while paused");
+    await page.evaluate(()=>{const v=document.querySelector("video");v.loop=false;v.currentTime=Math.max(0,v.duration-0.25);return v.play();});
+    await page.waitForFunction(()=>document.querySelector("video").ended);
+    await page.waitForTimeout(800);
+    assert(await overlay(),"Network-backed download button disappeared when the clip ended");
+    console.log("Verified Chromium direct/blob playback, HLS detection, pause and end-state persistence.");
     const popup=await ctx.newPage();
     await popup.goto(new URL("popup.html",worker.url()).href);
     await popup.locator("#save").waitFor();
