@@ -56,6 +56,14 @@ public sealed class HttpTransfer
         Directory.CreateDirectory(Path.GetDirectoryName(Destination)!);
         using var handler=new HttpClientHandler{UseProxy=settings.UseSystemProxy,AutomaticDecompression=DecompressionMethods.None,UseCookies=false};
         using var client=new HttpClient(handler){Timeout=Timeout.InfiniteTimeSpan};
+        var segmented=new SegmentedTransfer(uri,PartialPath,Destination);
+        // Existing single-stream checkpoints retain their original resume path.
+        // A configured bandwidth cap uses the proven single-stream limiter.
+        if(settings.ConnectionsPerFile>1&&settings.SpeedLimitKiB==0&&RecoverableBytes==0)
+        {
+            if(await segmented.TryRunAsync(client,settings,report,cancellation).ConfigureAwait(false))return;
+        }
+        segmented.Discard();
         for(int attempt=0;;attempt++)
         {
             try { await TransferAsync(client,settings,report,cancellation).ConfigureAwait(false);return; }
@@ -133,5 +141,5 @@ public sealed class HttpTransfer
         try{File.Delete(CheckpointPath);}catch(IOException){}catch(UnauthorizedAccessException){}
         report(new(received,received,0));
     }
-    public void DiscardPartial(){InvalidateCheckpoint();File.Delete(PartialPath);File.Delete(CheckpointPath+".tmp");}
+    public void DiscardPartial(){new SegmentedTransfer(uri,PartialPath,Destination).Discard();InvalidateCheckpoint();File.Delete(PartialPath);File.Delete(CheckpointPath+".tmp");}
 }
