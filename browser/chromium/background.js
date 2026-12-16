@@ -1,5 +1,5 @@
 importScripts("media-detector.js");
-const HOST="com.lumen.download", TTL=30*60*1000, MAX=64;
+const HOST="com.lumen.download", TTL=30*60*1000, MAX=128;
 const {safeUrl,classify,label}=LumenMedia;
 let serial=Promise.resolve();
 function ordered(task){const next=serial.then(task);serial=next.catch(()=>{});return next;}
