@@ -1,7 +1,7 @@
 // Isolated content script: direct media only. No cookies, page scripts or DRM access.
 (() => {
   const known = new Map();
-  let enabled = true;
+  let enabled = false;
   let excluded = [];
   let scheduled = false;
   const root = document.createElement("div");
@@ -12,7 +12,7 @@
   shadow.append(style);
   document.documentElement.append(root);
   function source(video) {
-    if(video.mediaKeys || video.srcObject || video.disableRemotePlayback && video.currentSrc.startsWith("blob:")) return null;
+    if(video.mediaKeys || video.srcObject || video.currentSrc.startsWith("blob:")) return null;
     try {
       const value = new URL(video.currentSrc || video.getAttribute("src") || video.querySelector("source[src]")?.getAttribute("src") || "", document.baseURI);
       if(!["http:","https:"].includes(value.protocol) || value.username || value.password || !/\.(mp4|webm|mov|m4v|ogv)$/i.test(value.pathname)) return null;
