@@ -57,12 +57,40 @@ public sealed partial class MainWindow
         return pair;
     }
     StackPanel Headline(string text,string icon)=>Pair(icon,text,"text",19,"accent");
+    SolidColorBrush MixButtonTone(string fill,string toward,double amount)
+    {
+        var a=Tone(fill).Color;var b=Tone(toward).Color;
+        byte Mix(byte x,byte y)=>(byte)Math.Round(x+(y-x)*amount);
+        return new SolidColorBrush(Windows.UI.Color.FromArgb(255,Mix(a.R,b.R),Mix(a.G,b.G),Mix(a.B,b.B)));
+    }
+    void ApplyButtonStates(Button button,string? fill)
+    {
+        bool accent=fill=="accent";
+        var foreground=B(accent?"onAccent":"text");
+        var background=fill??"window";
+        // The default template switches its presenter to theme resources on
+        // hover/press. Setting Background alone does not theme those states.
+        button.Foreground=foreground;
+        button.Resources["ButtonBackgroundPointerOver"]=accent?MixButtonTone("accent","window",Dark ? .08 : .10):
+            MixButtonTone(background,"text",Dark ? .09 : .06);
+        button.Resources["ButtonBackgroundPressed"]=accent?MixButtonTone("accent","window",Dark ? .16 : .18):
+            MixButtonTone(background,"text",Dark ? .15 : .12);
+        button.Resources["ButtonBackgroundDisabled"]=B("raised");
+        foreach(var state in new[]{"PointerOver","Pressed"})
+        {
+            button.Resources["ButtonForeground"+state]=foreground;
+            button.Resources["ButtonBorderBrush"+state]=Wash("window",0);
+        }
+        button.Resources["ButtonForegroundDisabled"]=B("mutedText");
+        button.Resources["ButtonBorderBrushDisabled"]=Wash("window",0);
+    }
     Button Tap(UIElement content,string title,Action run,string? fill=null,double padding=8)
     {
         var b=new Button{Content=content,MinWidth=0,MinHeight=0,Padding=new Thickness(padding,6,padding,6),
             BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(theme.Current.CornerRadius),
             Background=fill==null?Wash("window",0):Tone(fill),Foreground=B("text"),
             HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+        ApplyButtonStates(b,fill);
         AutomationProperties.SetName(b,title);ToolTipService.SetToolTip(b,title);b.Click+=(_,_)=>run();
         return b;
     }
