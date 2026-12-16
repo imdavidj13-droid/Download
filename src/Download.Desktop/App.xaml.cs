@@ -4,9 +4,10 @@ public partial class App : Application
 {
     private MainWindow? window;
     private FileStream? instanceLock;
-    EventWaitHandle? activation;
-    RegisteredWaitHandle? registration;
+    EventWaitHandle? activation, installerShutdown;
+    RegisteredWaitHandle? registration, shutdownRegistration;
     static string SignalName => @"Local\Lumen.Activate."+System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
+    static string ShutdownName => @"Local\Lumen.Shutdown."+System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
     internal static void Trace(string text)
     {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return;
@@ -40,7 +41,9 @@ public partial class App : Application
         Trace("Window ready");
         activation=new EventWaitHandle(false,EventResetMode.AutoReset,SignalName);
         registration=ThreadPool.RegisterWaitForSingleObject(activation,(_,_)=>window.DispatcherQueue.TryEnqueue(window.RestoreInstance),null,Timeout.Infinite,false);
-        window.Closed+=(_,_)=>{registration.Unregister(null);activation.Dispose();};
+        installerShutdown=new EventWaitHandle(false,EventResetMode.AutoReset,ShutdownName);
+        shutdownRegistration=ThreadPool.RegisterWaitForSingleObject(installerShutdown,(_,_)=>window.DispatcherQueue.TryEnqueue(window.RequestInstallerShutdown),null,Timeout.Infinite,false);
+        window.Closed+=(_,_)=>{registration?.Unregister(null);shutdownRegistration?.Unregister(null);activation?.Dispose();installerShutdown?.Dispose();instanceLock?.Dispose();Exit();};
         window.Activate();
         Trace("Activated");
         window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>window.ApplyStartupVisibility(Environment.GetCommandLineArgs().Contains("--startup",StringComparer.OrdinalIgnoreCase)));
