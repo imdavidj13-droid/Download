@@ -43,7 +43,7 @@ async function handoff(){
   };
   require("node:vm").runInNewContext(require("node:fs").readFileSync(
     require.resolve("../../browser/chromium/background.js"),"utf8"),
-    {chrome,importScripts(){},LumenMedia:{classify,safeUrl,label}});
+    {chrome,importScripts(){},LumenMedia:{classify,safeUrl,label,xMediaKey,isXVideoSource}});
   const request=message=>new Promise(resolve=>assert.equal(chrome.runtime.onMessage.fire(message,sender,resolve),true));
   const url="https://cdn.example/media?id=12";
   chrome.webRequest.onHeadersReceived.fire({url,tabId:42,frameId:0,documentId:frame.documentId,
@@ -60,11 +60,38 @@ async function handoff(){
   frame.documentId="document-b";
   assert.equal((await request({action:"download",network:true,url})).ok,false);
   assert.equal(sent.length,3);
+  sender.documentId=frame.documentId;
   await request({action:"download",network:false,url:"https://cdn.example/master.m3u8"});
   assert.equal(sent.at(-1).stream,true);
   await request({action:"download",network:false,url:"https://cdn.example/movie.mp4"});
   assert.equal(sent.at(-1).stream,undefined);
-  console.log("Document-scoped media handoff tests passed.");
+  // X navigates between the feed and individual posts using the History API.
+  // A cached browser sender URL may still refer to the feed, but the explicit
+  // document identity must be the same.
+  frame.url=sender.url="https://x.com/home";
+  const manifest="https://video.twimg.com/ext_tw_video/123/pu/pl/master.m3u8";
+  chrome.webNavigation.onCommitted.fire({tabId:42,frameId:0,documentId:frame.documentId,url:frame.url});
+  chrome.webRequest.onHeadersReceived.fire({url:manifest,tabId:42,frameId:0,documentId:frame.documentId,
+    statusCode:200,method:"GET",type:"xmlhttprequest",responseHeaders:[]});
+  assert.equal((await request({action:"candidates"}))[0].url,manifest);
+  frame.url="https://x.com/user/status/123";
+  assert.equal((await request({action:"inspect",network:true,url:manifest})).ok,true);
+  chrome.webNavigation.onCommitted.fire({tabId:42,frameId:0,documentId:frame.documentId,url:frame.url});
+  assert.equal((await request({action:"candidates"}))[0].url,manifest);
+  sender.url=frame.url;
+  const timing="https://video.twimg.com/ext_tw_video/123/pu/pl/variant.m3u8";
+  assert.equal((await request({action:"inspect",network:true,timing:true,url:timing})).ok,true);
+  assert.equal((await request({action:"inspect",network:true,url:timing})).ok,false);
+  assert.equal((await request({action:"inspect",timing:true,url:"https://video.twimg.com/ext_tw_video/123/pu/pl/aud/audio.m3u8"})).ok,false);
+  const before=sent.length;
+  frame.documentId="document-c";
+  assert.equal((await request({action:"inspect",network:true,timing:true,url:manifest})).ok,false);
+  assert.equal(sent.length,before);
+  frame.documentId=sender.documentId;
+  frame.url="https://example.org/other";
+  assert.equal((await request({action:"inspect",network:true,timing:true,url:manifest})).ok,false);
+  assert.equal(sent.length,before);
+  console.log("Document-scoped media handoff and X in-page navigation tests passed.");
 }
 handoff().catch(error=>{console.error(error);process.exitCode=1;});
 async function interception(){
