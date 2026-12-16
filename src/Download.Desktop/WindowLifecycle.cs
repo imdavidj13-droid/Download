@@ -29,13 +29,13 @@ public sealed partial class MainWindow
     void HideToTray()
     {
         if(tray?.Available!=true)return;
-        AppWindow.Hide();hidden=true;
+        CloseProgressWindows();AppWindow.Hide();hidden=true;
     }
     void ShowMain()
     {
         AppWindow.Show();hidden=false;
         if(AppWindow.Presenter is OverlappedPresenter presenter)presenter.Restore();
-        Activate();
+        Activate();Refresh();
     }
     void TrayCommand(int id)
     {
