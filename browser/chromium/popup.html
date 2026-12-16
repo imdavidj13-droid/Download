@@ -15,6 +15,12 @@
 <p class="hint">Confirm in Lumen or keep downloading in your browser.</p>
 <label for="types">Skip file types</label><input id="types" placeholder="pdf, png, jpg" autocomplete="off">
 <label for="excluded">Skip websites</label><textarea id="excluded" rows="3" placeholder="One domain per line"></textarea>
+<details>
+<summary>Advanced video diagnostics</summary>
+<label class="toggle">Enable local diagnostics<input id="diagnostics" type="checkbox"></label>
+<button id="diagnose" type="button">Inspect current tab</button>
+<pre id="diagnostic-report" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto"></pre>
+</details>
 <p id="last"></p>
 <button id="save">Save preferences</button>
 </main><script src="popup.js"></script></body></html>

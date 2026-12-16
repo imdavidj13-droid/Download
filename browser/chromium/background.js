@@ -1,20 +1,20 @@
 importScripts("media-detector.js");
-const HOST="com.lumen.download", TTL=5*60*1000, MAX=20;
+const HOST="com.lumen.download", TTL=30*60*1000, MAX=64;
 const {safeUrl,classify,label}=LumenMedia;
 let serial=Promise.resolve();
 function ordered(task){const next=serial.then(task);serial=next.catch(()=>{});return next;}
-function key(tab){return "media:"+tab;}
-async function read(tab){const k=key(tab);return (await chrome.storage.session.get(k))[k]||null;}
-async function put(tab,value){await chrome.storage.session.set({[key(tab)]:value});}
+function key(tab,frame=0){return "media:"+tab+(frame?":"+frame:"");}
+async function read(tab,frame){const k=key(tab,frame);return (await chrome.storage.session.get(k))[k]||null;}
+async function put(tab,frame,value){await chrome.storage.session.set({[key(tab,frame)]:value});}
 async function options(){return chrome.storage.local.get({videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[],intercept:false});}
 function excluded(url,hosts){const u=safeUrl(url);return !u||hosts.some(h=>u.hostname===h||u.hostname.endsWith("."+h));}
 function blocked(url,settings,name=""){
   const u=safeUrl(url);
   return !u||excluded(url,settings.excludedHosts)||[name,u.pathname].some(x=>settings.excludedTypes.includes(/\.([a-z0-9]+)$/i.exec(x)?.[1]?.toLowerCase()));
 }
-async function send(action,url,stream=false,filename=""){
+async function send(action,url,stream=false,filename="",quality){
   if(action==="download"&&!safeUrl(url))return {ok:false,message:"No supported direct HTTP(S) URL."};
-  try{return await chrome.runtime.sendNativeMessage(HOST,{version:1,action,...(url?{url}:{}),...(stream?{stream:true}:{}),...(filename?{filename}:{})});}
+  try{return await chrome.runtime.sendNativeMessage(HOST,{version:1,action,...(url?{url}:{}),...(stream?{stream:true}:{}),...(filename?{filename}:{}),...(quality?{quality}:{})});}
   catch{return {ok:false,message:"Open Lumen and register the native host first."};}
 }
 chrome.runtime.onInstalled.addListener(()=>chrome.contextMenus.removeAll(()=>chrome.contextMenus.create({id:"lumen-download",title:"Download with Lumen",contexts:["link","video","audio"]})));
@@ -27,67 +27,109 @@ chrome.contextMenus.onClicked.addListener(async info=>{
   await chrome.action.setBadgeText({text:result.ok?"OK":"!"});
 });
 function navigation(d){
-  if(d.frameId!==0||d.tabId<0)return;
-  ordered(()=>put(d.tabId,{documentId:d.documentId||null,page:d.url,items:[]})).catch(()=>{});
+  if(d.tabId<0)return;
+  ordered(()=>put(d.tabId,d.frameId,{documentId:d.documentId||null,page:d.url,items:[]})).catch(()=>{});
 }
 chrome.webNavigation.onCommitted.addListener(navigation);
-chrome.webNavigation.onHistoryStateUpdated.addListener(navigation);
-chrome.tabs.onRemoved.addListener(tab=>ordered(()=>chrome.storage.session.remove(key(tab))).catch(()=>{}));
-chrome.tabs.onReplaced.addListener((added,removed)=>ordered(()=>chrome.storage.session.remove([key(added),key(removed)])).catch(()=>{}));
+async function clearTabs(...tabs){
+  const all=await chrome.storage.session.get(null);
+  await chrome.storage.session.remove(Object.keys(all).filter(k=>tabs.some(tab=>k===key(tab)||k.startsWith(key(tab)+":"))));
+}
+chrome.tabs.onRemoved.addListener(tab=>ordered(()=>clearTabs(tab)).catch(()=>{}));
+chrome.tabs.onReplaced.addListener((added,removed)=>ordered(()=>clearTabs(added,removed)).catch(()=>{}));
+function sameUrl(a,b){return safeUrl(a)?.href.split("#")[0]===safeUrl(b)?.href.split("#")[0];}
+async function frameFor(tab,frameId){
+  return chrome.webNavigation.getFrame({tabId:tab,frameId}).catch(()=>null);
+}
+function currentDocument(frame,documentId){
+  return frame&&(!frame.documentId||!documentId||frame.documentId===documentId);
+}
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area!=="local"||!["videoButton","networkDetection","excludedHosts","excludedTypes"].some(k=>k in changes))return;
   ordered(async()=>{const all=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith("media:")));}).catch(()=>{});
 });
 chrome.webRequest.onHeadersReceived.addListener(d=>{
-  if(d.tabId<0||d.frameId!==0||!d.documentId||d.statusCode<200||d.statusCode>=300||d.method!=="GET")return;
+  if(d.tabId<0||d.frameId<0||d.statusCode<200||d.statusCode>=300||d.method!=="GET")return;
   const type=classify(d.url,d.responseHeaders||[],d.type);
   if(!type)return;
   ordered(async()=>{
     const settings=await options();
     if(!settings.videoButton||!settings.networkDetection||blocked(d.url,settings))return;
-    const frame=await chrome.webNavigation.getFrame({tabId:d.tabId,frameId:0}).catch(()=>null);
-    if(!frame||frame.documentId!==d.documentId||excluded(frame.url,settings.excludedHosts))return;
-    let current=await read(d.tabId);
-    if(!current||current.documentId!==frame.documentId||current.page!==frame.url)current={documentId:frame.documentId,page:frame.url,items:[]};
+    const frame=await frameFor(d.tabId,d.frameId);
+    if(!currentDocument(frame,d.documentId)||excluded(frame.url,settings.excludedHosts))return;
+    // Some worker requests lack a document ID. Require their origin to match the frame.
+    if(!d.documentId&&safeUrl(d.documentUrl||d.initiator||d.originUrl)?.origin!==safeUrl(frame.url)?.origin)return;
+    const documentId=frame.documentId||null;
+    let current=await read(d.tabId,d.frameId);
+    if(!current||current.documentId!==documentId)current={documentId,page:frame.url,items:[]};
     const now=Date.now();
+    const header=name=>d.responseHeaders?.find(h=>h.name.toLowerCase()===name)?.value;
+    const size=Number(d.statusCode===206?/\/(\d+)$/.exec(header("content-range")||"")?.[1]:header("content-length"));
     current.items=current.items.filter(x=>now-x.seen<TTL&&x.url!==d.url);
-    current.items.unshift({url:d.url,...type,name:label(d.url,type.format),seen:now});
+    current.items.unshift({url:d.url,...type,bytes:type.kind==="direct"&&Number.isSafeInteger(size)&&size>0?size:null,page:frame.url,name:label(d.url,type.format),seen:now});
     current.items=current.items.slice(0,MAX);
-    await put(d.tabId,current);
-    // Content script re-queries the document-scoped cache; do not broadcast URLs.
-    chrome.tabs.sendMessage(d.tabId,{action:"mediaChanged"},{documentId:frame.documentId}).catch(()=>{});
+    await put(d.tabId,d.frameId,current);
+    chrome.tabs.sendMessage(d.tabId,{action:"mediaChanged"},{frameId:d.frameId}).catch(()=>{});
   }).catch(()=>{});
 },{urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other"]},["responseHeaders"]);
 async function candidates(sender){
   const settings=await options();
-  if(!settings.videoButton||!settings.networkDetection||sender.frameId!==0||!sender.documentId||!sender.tab||excluded(sender.url,settings.excludedHosts))return [];
-  const frame=await chrome.webNavigation.getFrame({tabId:sender.tab.id,frameId:0}).catch(()=>null);
-  if(!frame||frame.documentId!==sender.documentId||frame.url!==sender.url)return [];
-  const cache=await read(sender.tab.id);
-  if(!cache||cache.documentId!==sender.documentId||cache.page!==frame.url)return [];
-  return cache.items.filter(x=>Date.now()-x.seen<TTL&&!blocked(x.url,settings));
+  if(!settings.videoButton||!settings.networkDetection||!sender.tab||excluded(sender.url,settings.excludedHosts)||
+     (sender.tab.url&&excluded(sender.tab.url,settings.excludedHosts)))return [];
+  const frame=await frameFor(sender.tab.id,sender.frameId);
+  if(!currentDocument(frame,sender.documentId)||!sameUrl(frame.url,sender.url))return [];
+  const cache=await read(sender.tab.id,sender.frameId);
+  if(!cache||cache.documentId!==(frame.documentId||null))return [];
+  return cache.items.filter(x=>Date.now()-x.seen<TTL&&!blocked(x.url,settings)&&
+    (sameUrl(x.page,frame.url)||LumenMedia.xMediaKey?.(x.url)));
 }
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if(sender.id!==chrome.runtime.id)return false;
   if(message?.action==="ping"&&sender.url===chrome.runtime.getURL("popup.html")){
     send("ping").then(reply);return true;
   }
-  if(!sender.tab||sender.frameId!==0)return false;
+  if(message?.action==="diagnostics"&&sender.url===chrome.runtime.getURL("popup.html")){
+    (async()=>{
+      const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});
+      if(!tab?.id)return [];
+      const frames=await chrome.webNavigation.getAllFrames({tabId:tab.id})||[];
+      const results=await Promise.allSettled(frames.map(frame=>chrome.tabs.sendMessage(tab.id,
+        {action:"diagnosePlayers"},{frameId:frame.frameId})));
+      return results.flatMap(result=>result.status==="fulfilled"&&Array.isArray(result.value)?result.value:[]);
+    })().then(reply,()=>reply([]));
+    return true;
+  }
+  if(!sender.tab)return false;
   if(message?.action==="candidates"){ordered(()=>candidates(sender)).then(reply,()=>reply([]));return true;}
-  if(message?.action==="download"){
+  if(["download","inspect"].includes(message?.action)){
     (async()=>{
       const settings=await options();
-      if(!settings.videoButton||blocked(message.url,settings)||excluded(sender.url,settings.excludedHosts))return {ok:false,message:"Video detection disabled on this site."};
+      const failure=message=>({ok:false,message});
+      if(!settings.videoButton||blocked(message.url,settings)||excluded(sender.url,settings.excludedHosts)||
+         (sender.tab.url&&excluded(sender.tab.url,settings.excludedHosts)))return failure("Video detection disabled on this site.");
+      let source;
       if(message.network===true){
         const list=await ordered(()=>candidates(sender));
-        const source=list.find(x=>x.url===message.url);
-        if(!source)return {ok:false,message:"Source expired."};
-        return send("download",message.url,source.kind!=="direct");
+        source=list.find(x=>x.url===message.url);
       }
-      const source=classify(message.url,[],"media");
-      if(!source)return {ok:false,message:"Unsupported video source."};
-      return send("download",message.url,source.kind!=="direct");
-    })().then(reply,()=>reply({ok:false,message:"Could not contact Lumen."}));return true;
+      else if(message.timing===true){
+        const frame=await frameFor(sender.tab.id,sender.frameId);
+        if(settings.networkDetection&&LumenMedia.xMediaKey(message.url)&&
+           currentDocument(frame,sender.documentId)&&sameUrl(frame.url,sender.url)&&
+           ["x.com","twitter.com","www.x.com","www.twitter.com"].includes(safeUrl(frame.url)?.hostname))
+          source=classify(message.url,[],"xmlhttprequest");
+      }
+      else source=classify(message.url,[],"media");
+      if(!source)return failure("This source is no longer available.");
+      const stream=source.kind!=="direct";
+      if(message.action==="inspect"&&!stream)return failure("This video is a direct file.");
+      const choice=message.quality;
+      if(choice&&(!stream||!Number.isInteger(choice.index)||choice.index<0||choice.index>=512||
+          !Number.isInteger(choice.height)||choice.height<0||choice.height>16384||
+          !Number.isSafeInteger(choice.rate)||choice.rate<0))return failure("Invalid quality choice.");
+      return send(message.action,message.url,stream,"",choice&&{index:choice.index,height:choice.height,rate:choice.rate});
+    })().then(reply,()=>reply({ok:false,message:"Could not contact Lumen."}));
+    return true;
   }
   return false;
 });

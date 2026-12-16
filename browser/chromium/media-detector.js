@@ -4,6 +4,28 @@
     if(typeof value!=="string"||value.length>8192)return null;
     try{const u=new URL(value);return ["http:","https:"].includes(u.protocol)&&!u.username&&!u.password?u:null;}catch{return null;}
   }
+  function xMediaKey(value) {
+    const url=safeUrl(value);
+    if(!url)return null;
+    if(url.hostname==="video.twimg.com"){
+      const match=/^\/(ext_tw_video|amplify_video|dm_video)\/(\d+)\//.exec(url.pathname);
+      if(match)return match[1]+":"+match[2];
+      const gif=/^\/tweet_video\/([\w-]+)\.mp4$/.exec(url.pathname);
+      if(gif)return "tweet_video:"+gif[1];
+    }
+    if(url.hostname==="pbs.twimg.com"){
+      const match=/^\/(ext_tw_video|amplify_video|dm_video)_thumb\/(\d+)\//.exec(url.pathname);
+      if(match)return match[1]+":"+match[2];
+      const gif=/^\/tweet_video_thumb\/([\w-]+)(?:\.[a-z]+)?$/i.exec(url.pathname);
+      if(gif)return "tweet_video:"+gif[1];
+    }
+    return null;
+  }
+  function progressiveX(value) {
+    const url=safeUrl(value);
+    return url?.hostname==="video.twimg.com" &&
+      /^\/(?:(?:ext_tw_video|amplify_video|dm_video)\/\d+\/(?:pu\/)?vid\/(?:(?:avc1|hevc)\/)?\d+x\d+|tweet_video)\/[\w-]+\.mp4$/.test(url.pathname);
+  }
   function classify(value,headers=[],requestType="other") {
     const url=safeUrl(value);if(!url)return null;
     const path=url.pathname.toLowerCase();
@@ -13,7 +35,9 @@
     if(/\.mpd$/.test(path)||mime==="application/dash+xml")return {kind:"dash",format:"DASH manifest"};
     // XHR video/mp4 is often an individual fragmented MP4 segment, not a file.
     // Do not advertise those as complete downloadable videos.
-    if(requestType!=="media")return null;
+    if(requestType!=="media"&&!progressiveX(value))return null;
+    // X also uses .mp4 for initialization and fragmented delivery.
+    if(url.hostname==="video.twimg.com"&&!progressiveX(value))return null;
     if(/\.(mp4|m4v)$/.test(path)||mime==="video/mp4")return {kind:"direct",format:"MP4"};
     if(/\.webm$/.test(path)||mime==="video/webm")return {kind:"direct",format:"WebM"};
     if(/\.mov$/.test(path)||mime==="video/quicktime")return {kind:"direct",format:"MOV"};
@@ -26,6 +50,6 @@
     try{name=decodeURIComponent(name);}catch{}
     return (name||format).slice(0,100);
   }
-  global.LumenMedia={safeUrl,classify,label};
+  global.LumenMedia={safeUrl,classify,label,xMediaKey,progressiveX};
   if(typeof module!=="undefined")module.exports=global.LumenMedia;
 })(globalThis);

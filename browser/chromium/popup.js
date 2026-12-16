@@ -15,3 +15,17 @@ $("save").addEventListener("click",async()=>{
   $("status").textContent="Preferences saved.";
 });
 check();
+
+chrome.storage.local.get({diagnostics:false}).then(s=>{$("diagnostics").checked=s.diagnostics;});
+$("diagnostics").addEventListener("change",async()=>{
+  await chrome.storage.local.set({diagnostics:$("diagnostics").checked});
+  $("diagnostic-report").textContent="";
+});
+$("diagnose").addEventListener("click",async()=>{
+  const output=$("diagnostic-report");
+  if(!$("diagnostics").checked){output.textContent="Enable diagnostics to inspect this tab.";return;}
+  try{
+    const report=await chrome.runtime.sendMessage({action:"diagnostics"});
+    output.textContent=report?.join("\n\n")||"No content script replied. Check extension site access and reload the page.";
+  }catch{output.textContent="Could not inspect this tab.";}
+});

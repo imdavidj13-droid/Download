@@ -6,7 +6,7 @@ const {execFileSync}=require("node:child_process");
 async function run(){
   const dir=path.resolve("browser/chromium");
   const fixture=path.join(process.env.RUNNER_TEMP,"lumen.webm");
-  execFileSync(process.env.LUMEN_TEST_FFMPEG,["-v","error","-f","lavfi","-i","color=blue:s=320x180:r=25","-t","4","-c:v","libvpx-vp9",fixture]);
+  execFileSync(process.env.LUMEN_TEST_FFMPEG,["-v","error","-f","lavfi","-i","color=blue:s=320x180:r=25","-t","4","-c:v","libvpx-vp9","-y",fixture]);
   const server=http.createServer((req,res)=>{
     if(req.url==="/clip.webm"){res.writeHead(200,{"Content-Type":"video/webm","Content-Length":fs.statSync(fixture).size});fs.createReadStream(fixture).pipe(res);}
     else if(req.url==="/index.m3u8"){res.writeHead(200,{"Content-Type":"application/vnd.apple.mpegurl"});res.end("#EXTM3U\n#EXTINF:4,\nclip.webm\n#EXT-X-ENDLIST");}
@@ -52,12 +52,10 @@ async function run(){
       const played=await page.locator("article video").first().evaluate(v=>v.currentTime>0);
       const button=await overlay();
       console.log("X playback:",played,"overlay:",button);
-      if(played&&button){
-        const urls=await worker.evaluate(async()=>Object.values(await chrome.storage.session.get(null)).filter(x=>x.page?.startsWith("https://x.com/NASA/status/1592772202289430528")).flatMap(v=>v.items||[]));
-        const source=urls.find(x=>new URL(x.url).hostname==="video.twimg.com"&&x.kind==="hls");
-        if(source)fs.writeFileSync(path.join(process.env.RUNNER_TEMP,"x-source.txt"),source.url);
-      }
-    }catch(error){console.log("X playback unavailable:",error.name,error.message.match(/net::ERR_[A-Z_]+/)?.[0]||"no playable public video");}
+      assert(played,"Public X post did not play");
+      assert(button,"No Lumen overlay during public X playback");
+    }catch(error){throw new Error("Public X verification failed: "+(error.message.match(/net::ERR_[A-Z_]+/)?.[0]||error.message.split("\n")[0]));}
+
   }finally{await ctx?.close();server.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

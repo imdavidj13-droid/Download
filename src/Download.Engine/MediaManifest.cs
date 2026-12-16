@@ -5,9 +5,10 @@ using Download.Core;
 
 namespace Download.Engine;
 
-public sealed record MediaTrack(Uri Source, bool Playlist, Func<Uri[]> Parts);
+public sealed record MediaTrack(Uri Source, bool Playlist, Func<Uri[]> Parts, double? Seconds=null);
 public sealed record MediaChoice(int Height, long Rate, MediaTrack Video, MediaTrack? Audio)
 {
+    public long AudioRate {get;init;}
     public string Label => (Height > 0 ? $"{Height}p" : "Source") + (Rate > 0 ? $" · {Rate/1000} kb/s" : "");
 }
 
@@ -33,6 +34,42 @@ public static class MediaManifest
         return Parse(response.RequestMessage!.RequestUri!,await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
     }
 
+    public static async Task<BrowserQuality[]> Inspect(Uri source,DownloadSettings settings,CancellationToken token)
+    {
+        var variants=await Read(source,settings,token).ConfigureAwait(false);
+        var result=new List<BrowserQuality>();
+        var tracks=new Dictionary<Uri,MediaTrack?>();
+        async Task<MediaTrack?> CheckedTrack(MediaTrack track)
+        {
+            if(!track.Playlist)return track.Parts().Length>0?track:null;
+            if(tracks.TryGetValue(track.Source,out var cached))return cached;
+            try
+            {
+                var parsed=await Read(track.Source,settings,token).ConfigureAwait(false);
+                return tracks[track.Source]=parsed.Length==1&&!parsed[0].Video.Playlist&&parsed[0].Video.Parts().Length>0?parsed[0].Video:null;
+            }
+            catch(Exception e) when(e is not OperationCanceledException){return tracks[track.Source]=null;}
+        }
+        for(int i=0;i<Math.Min(variants.Length,12);i++)
+        {
+            var variant=variants[i];
+            try
+            {
+                var video=await CheckedTrack(variant.Video).ConfigureAwait(false);
+                if(video==null||variant.Audio!=null&&await CheckedTrack(variant.Audio).ConfigureAwait(false)==null)continue;
+                var rate=(double)variant.Rate+variant.AudioRate;
+                double? estimate=video.Seconds*rate/8;
+                var parts=video.Parts();
+                var trackIdentity=parts[0].GetLeftPart(UriPartial.Path)+"\n"+parts[^1].GetLeftPart(UriPartial.Path);
+                var trackKey=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(trackIdentity)));
+                result.Add(new(i,variant.Height,variant.Rate,video.Seconds,
+                    estimate is >0 and <long.MaxValue?(long)estimate.Value:null,trackKey));
+            }
+            catch(Exception e) when(e is not OperationCanceledException){/* Skip unsupported variants. */}
+        }
+        return result.ToArray();
+    }
+
     public static MediaChoice[] Parse(Uri source,string text)
     {
         text=text.TrimStart('\uFEFF',' ','\r','\n','\t');
@@ -52,6 +89,7 @@ public static class MediaManifest
         }
         var choices=new List<MediaChoice>();
         var parts=new List<Uri>();
+        double seconds=0;
         var audio=new Dictionary<string,MediaTrack>();
         MediaTrack Playlist(string path)=>new(Resolve(source,path),true,()=>throw new InvalidOperationException());
         foreach(var line in lines)
@@ -75,8 +113,12 @@ public static class MediaManifest
                 int.TryParse(Attr(fields,"RESOLUTION").Split('x').Last(),out var height);
                 long.TryParse(Attr(fields,"BANDWIDTH"),out var rate);
                 if(++i>=lines.Length||lines[i].StartsWith('#'))throw new FormatException("Missing variant URI.");
+                var codecs=Attr(fields,"CODECS");
+                if(height==0&&codecs!=""&&codecs.Split(',').All(codec=>codec.StartsWith("mp4a")||codec is "ac-3" or "ec-3" or "opus"))continue;
                 choices.Add(new(height,rate,Playlist(lines[i]),audio.GetValueOrDefault(Attr(fields,"AUDIO"))));
             }
+            else if(line.StartsWith("#EXTINF:")&&double.TryParse(line[8..].Split(',')[0],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var length)&&double.IsFinite(length)&&length>0)
+                seconds+=length;
             else if(line.StartsWith("#EXT-X-MAP:"))parts.Add(Resolve(source,Attr(line.Split(':',2)[1],"URI")));
             else if(!line.StartsWith('#'))parts.Add(Resolve(source,line));
             if(parts.Count>Limit || choices.Count>512)throw new FormatException("Playlist too large.");
@@ -84,7 +126,7 @@ public static class MediaManifest
         if(choices.Count>0)return choices;
         if(!lines.Contains("#EXT-X-ENDLIST") || !lines.Any(l=>l.StartsWith("#EXTINF:")) || parts.Count==0)
             throw new NotSupportedException("A complete on-demand playlist is required.");
-        return [new(0,0,new(source,false,parts.ToArray),null)];
+        return [new(0,0,new(source,false,parts.ToArray,seconds>0&&double.IsFinite(seconds)?seconds:null),null)];
     }
 
     static List<MediaChoice> Dash(Uri source,string text)
@@ -97,6 +139,7 @@ public static class MediaManifest
             throw new NotSupportedException("Only clear single-period static DASH without byte ranges is supported.");
         var period=root.Element(ns+"Period")!;
         var duration=(string?)period.Attribute("duration")??(string?)root.Attribute("mediaPresentationDuration");
+        double? seconds=duration==null?null:XmlConvert.ToTimeSpan(duration).TotalSeconds;
         var videos=new List<MediaChoice>();
         MediaTrack? audio=null;
         long audioRate=-1;
@@ -162,10 +205,10 @@ public static class MediaManifest
                 else throw new FormatException("Missing DASH media.");
                 return parts.ToArray();
             }
-            var track=new MediaTrack(url,false,Parts);
+            var track=new MediaTrack(url,false,Parts,seconds);
             if(!sound)videos.Add(new(height,rate,track,null));
             else if(rate>audioRate){audio=track;audioRate=rate;}
         }
-        return videos.Select(v=>v with{Audio=audio}).ToList();
+        return videos.Select(v=>v with{Audio=audio,AudioRate=Math.Max(0,audioRate)}).ToList();
     }
 }

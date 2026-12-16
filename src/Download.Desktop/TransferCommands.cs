@@ -66,10 +66,10 @@ public sealed partial class MainWindow
         // Prefix all remote names to avoid reserved Windows device names.
         return "download-"+(string.IsNullOrWhiteSpace(name)?"file":name);
     }
-    async Task<bool> AddUrl(string? browserUrl=null,bool stream=false,string? filename=null,CancellationToken deadline=default)
+    async Task<bool> AddUrl(string? browserUrl=null,bool stream=false,string? filename=null,CancellationToken deadline=default,BrowserQuality? browserQuality=null)
     {
         var input=new TextBox{PlaceholderText="https://example.com/file.zip",Text=browserUrl??""};
-        input.IsReadOnly=deadline.CanBeCanceled;
+        input.IsReadOnly=deadline.CanBeCanceled||browserQuality!=null;
         var fields=new StackPanel{Spacing=14,MinWidth=320};
         input.Header="Download URL";input.TextWrapping=Microsoft.UI.Xaml.TextWrapping.Wrap;input.MaxHeight=108;
         var destinationHint=T(preferences.Current.Destination,"mutedText",13);
@@ -87,7 +87,8 @@ public sealed partial class MainWindow
             catch(Exception){destinationHint.Text="Folder unavailable. Default routing will be used.";customFolder=null;}
         },"raised");
         Put(location,browse,1);
-        fields.Children.Add(input);
+        if(browserQuality is null)fields.Children.Add(input);
+        else fields.Children.Add(T(browserQuality.Height>0?$"MP4 video · {browserQuality.Height}p":"MP4 video · Original quality","text",14,600));
         fields.Children.Add(T("Destination · category rules apply unless changed","mutedText",12));
         fields.Children.Add(location);
         var immediate=new CheckBox{Content="Start when a slot is available",IsChecked=preferences.Current.StartImmediately};
@@ -127,15 +128,28 @@ public sealed partial class MainWindow
             {
                 var choices=await MediaManifest.Read(uri,p,browserLifetime?.Token??CancellationToken.None);
                 if(closing)return false;
-                int preferred=p.PreferredHeight==0?0:Array.FindIndex(choices,x=>x.Height<=p.PreferredHeight);
-                var quality=new ComboBox{Header="Video quality",ItemsSource=choices.Select(x=>x.Label).ToArray(),SelectedIndex=preferred<0?choices.Length-1:preferred};
-                var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=p.AudioDefault?1:0};
-                var panel=new StackPanel{Spacing=12};
-                panel.Children.Add(quality);panel.Children.Add(output);
-                var picker=Modal("Download stream","\uE714",panel,"Add stream");
-                if(await picker.ShowAsync()!=ContentDialogResult.Primary)return false;
-                var choice=choices[quality.SelectedIndex];
-                media=new(quality.SelectedIndex,choice.Height,choice.Rate,output.SelectedIndex==1);
+                if(browserQuality is {} picked)
+                {
+                    var variant=choices.ElementAtOrDefault(picked.Index);
+                    if(variant==null||variant.Height!=picked.Height||variant.Rate!=picked.Rate)
+                    {
+                        await Notice("Quality unavailable","The stream changed. Refresh the available qualities in your browser.");
+                        return false;
+                    }
+                    media=new(picked.Index,picked.Height,picked.Rate,false);
+                }
+                else
+                {
+                    int preferred=p.PreferredHeight==0?0:Array.FindIndex(choices,x=>x.Height<=p.PreferredHeight);
+                    var quality=new ComboBox{Header="Video quality",ItemsSource=choices.Select(x=>x.Label).ToArray(),SelectedIndex=preferred<0?choices.Length-1:preferred};
+                    var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=p.AudioDefault?1:0};
+                    var panel=new StackPanel{Spacing=12};
+                    panel.Children.Add(quality);panel.Children.Add(output);
+                    var picker=Modal("Download stream","\uE714",panel,"Add stream");
+                    if(await picker.ShowAsync()!=ContentDialogResult.Primary)return false;
+                    var choice=choices[quality.SelectedIndex];
+                    media=new(quality.SelectedIndex,choice.Height,choice.Rate,output.SelectedIndex==1);
+                }
                 name=Path.ChangeExtension(name,media.AudioOnly?".m4a":".mp4");
             }
             if(deadline.IsCancellationRequested||closing)return false;

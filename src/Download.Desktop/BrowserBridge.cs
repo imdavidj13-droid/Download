@@ -42,7 +42,8 @@ public sealed partial class MainWindow
                 if(!BrowserProtocol.Valid(request))reply=new(false,"Invalid request.");
                 else
                 {
-                    if(request!.Action=="intercept")deadline.CancelAfter(TimeSpan.FromSeconds(90));
+                    if(request!.Action=="inspect")deadline.CancelAfter(TimeSpan.FromSeconds(25));
+                    if(request.Action=="intercept")deadline.CancelAfter(TimeSpan.FromSeconds(90));
                     var response=new TaskCompletionSource<BrowserReply>(TaskCreationOptions.RunContinuationsAsynchronously);
                     if(!DispatcherQueue.TryEnqueue(async ()=>{if(deadline.IsCancellationRequested)return;try{response.TrySetResult(await ReceiveBrowser(request!,deadline.Token));}catch{response.TrySetResult(new(false,"Desktop unavailable."));}}))
                         reply=new(false,"Desktop unavailable.");
@@ -60,6 +61,15 @@ public sealed partial class MainWindow
         lastBrowserContact=DateTimeOffset.UtcNow;
         if(!hidden)Refresh();
         if(request.Action=="ping")return new(true,"Connected to Lumen.");
+        if(request.Action=="inspect")
+        {
+            try
+            {
+                var qualities=await Download.Engine.MediaManifest.Inspect(new Uri(request.Url!),preferences.Current,token);
+                return new(qualities.Length>0,qualities.Length>0?"Available qualities":"No supported clear on-demand tracks.",qualities);
+            }
+            catch{return new(false,"This stream could not be read by Lumen.");}
+        }
         if(browserPrompt)return new(false,"Another browser request is awaiting confirmation.");
         browserPrompt=true;
         if(request.Action=="intercept")
@@ -72,12 +82,12 @@ public sealed partial class MainWindow
             }
             finally{browserPrompt=false;}
         }
-        _=ConfirmBrowserDownload(request.Url!,request.Stream);
+        _=ConfirmBrowserDownload(request.Url!,request.Stream,request.Quality);
         return new(true,"Request sent. Confirm the download in Lumen.");
     }
-    async Task ConfirmBrowserDownload(string url,bool stream)
+    async Task ConfirmBrowserDownload(string url,bool stream,BrowserQuality? quality)
     {
-        try{ShowMain();await AddUrl(url,stream);}
+        try{ShowMain();await AddUrl(url,stream,browserQuality:quality);}
         catch{/* An existing modal dialog may prevent opening; no transfer is started. */}
         finally{browserPrompt=false;}
     }

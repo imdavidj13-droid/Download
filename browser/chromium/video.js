@@ -1,6 +1,9 @@
 // Direct media and document-scoped network candidates. No protected media extraction.
 (()=>{
   const known=new Map(), protectedPlayers=new WeakSet();
+  let diagnostics=false;
+  const reasons=new WeakMap();
+  const xSite=["x.com","twitter.com","www.x.com","www.twitter.com"].includes(location.hostname);
   let types=[],enabled=false,excluded=[],network=true,candidates=[],scheduled=false,menu=null,loading=false;
   const root=document.createElement("div");root.style.cssText="position:fixed;inset:0;pointer-events:none;z-index:2147483646";
   const shadow=root.attachShadow({mode:"closed"});
@@ -24,43 +27,133 @@
     finally{loading=false;schedule();}
   }
   function visible(v){const r=v.getBoundingClientRect();return r.width>=140&&r.height>=80&&r.bottom>40&&r.top<innerHeight-40&&r.right>0&&r.left<innerWidth;}
-  function canOfferNetwork(v){
-    // Network candidates identify the page, not a specific video. Only display
-    // this entry point if there is one visible, playing, unprotected player.
-    if(direct(v)||!network||!candidates.length||protectedVideo(v)||v.paused||v.ended)return false;
-    const playing=[...document.querySelectorAll("video")].filter(x=>visible(x)&&!x.paused&&!x.ended&&!direct(x));
-    return playing.length===1&&playing[0]===v;
+  function posterKey(v){
+    return LumenMedia.xMediaKey(v.poster)||
+      LumenMedia.xMediaKey(v.closest('[data-testid="videoPlayer"]')?.querySelector('img')?.currentSrc);
+  }
+  function timingSources(){
+    if(!xSite)return [];
+    return performance.getEntriesByType("resource").slice(-400).flatMap(entry=>{
+      if(!LumenMedia.xMediaKey(entry.name)||entry.responseStatus>=400)return [];
+      if(/\/(?:aud|audio)\//i.test(new URL(entry.name).pathname))return [];
+      const type=LumenMedia.classify(entry.name,[],"xmlhttprequest");
+      const url=LumenMedia.safeUrl(entry.name);
+      if(!type||!url||excluded.some(h=>url.hostname===h||url.hostname.endsWith("."+h))||
+          types.includes(/\.([a-z0-9]+)$/i.exec(url.pathname)?.[1]?.toLowerCase()))return [];
+      return [{url:entry.name,...type,timing:true}];
+    });
   }
   function sources(v){
+    if(protectedVideo(v))return [];
     const own=direct(v);
-    const result=own?[own]:[];
-    if(canOfferNetwork(v))for(const c of candidates)if(!result.some(x=>x.url===c.url))result.push({...c,network:true});
-    return result;
-  }
-  function openMenu(video,button){
-    closeMenu();
-    if(protectedVideo(video))return;
-    const list=sources(video);if(!list.length)return;
-    const panel=document.createElement("div");panel.className="menu";
-    const title=document.createElement("strong");title.textContent="Lumen  ·  Download video";panel.append(title);
-    const hint=document.createElement("p");hint.textContent="Choose a source. Page sources may belong to another player.";panel.append(hint);
-    for(const item of list){
-      const control=document.createElement("button");control.type="button";
-      control.textContent=item.format+" · "+item.name+(item.network?" (page source)":"");
-      if(item.kind!=="direct")control.textContent+=" · choose quality in Lumen";
-      control.addEventListener("click",async e=>{
-        if(!e.isTrusted||protectedVideo(video)||!sources(video).some(x=>x.url===item.url&&x.kind===item.kind))return;
-        control.disabled=true;
-        try{const result=await chrome.runtime.sendMessage({action:"download",url:item.url,network:item.network});hint.textContent=result?.message||"No response.";}catch{hint.textContent="Lumen unavailable.";}
-        finally{control.disabled=false;}
-      });
-      panel.append(control);
+    if(own)return [{...own,bytes:candidates.find(c=>c.url===own.url)?.bytes}];
+    if(!network||v.paused||v.ended||!v.currentSrc.startsWith("blob:"))return [];
+    const players=[...document.querySelectorAll("video")].filter(player=>player.isConnected);
+    if(xSite){
+      const key=posterKey(v);
+      const found=[...candidates.filter(c=>!/\/(?:aud|audio)\//i.test(new URL(c.url).pathname)).map(c=>({...c,network:true})),...timingSources()];
+      // Multiple timeline items may play or prefetch concurrently. The poster
+      // and the CDN path share the media ID for this particular player.
+      if(key)return [...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key).reverse().map(c=>[c.url,c])).values()];
+      return [];
     }
+    if(players.length!==1)return [];
+    const manifests=candidates.filter(c=>c.kind!=="direct");
+    // A lone blob player and a lone manifest can be associated. For ambiguous
+    // pages use the player's own direct URL, or a known media identifier.
+    return manifests.length===1?[{...manifests[0],network:true}]:[];
+  }
+  function metadata(seconds,bytes,estimated){
+    const parts=[];
+    if(Number.isFinite(seconds)&&seconds>0){
+      const whole=Math.round(seconds);
+      const minutes=Math.floor(whole/60);
+      parts.push(minutes+":"+String(whole%60).padStart(2,"0"));
+    }
+    if(Number.isFinite(bytes)&&bytes>0){
+      const value=bytes>=1e9?(bytes/1e9).toFixed(2)+" GB":(bytes/1e6).toFixed(bytes>=1e7?0:2)+" MB";
+      parts.push((estimated?"≈ ":"")+value);
+    }
+    return parts.join(" · ");
+  }
+  function ask(action,item,quality){
+    return chrome.runtime.sendMessage({action,url:item.url,network:item.network,timing:item.timing,quality});
+  }
+  async function openMenu(video,button){
+    closeMenu();
+    const list=sources(video);
+    if(!list.length)return;
+    const panel=document.createElement("div");panel.className="menu";
+    panel.setAttribute("aria-label","Download video quality");
+    const title=document.createElement("strong");title.textContent="Download video";panel.append(title);
+    const hint=document.createElement("p");hint.setAttribute("role","status");
+    hint.textContent="Checking available qualities…";panel.append(hint);
+    const options=document.createElement("div");panel.append(options);
     const dismiss=document.createElement("button");dismiss.textContent="Close";dismiss.addEventListener("click",closeMenu);panel.append(dismiss);
     const r=button.getBoundingClientRect();
     panel.style.left=Math.max(4,Math.min(innerWidth-294,r.right-290))+"px";
     panel.style.top=Math.max(4,Math.min(innerHeight-325,r.bottom+5))+"px";
     shadow.append(panel);menu=panel;
+    const rows=[], seen=new Map();
+    let failure="";
+    const depth=item=>new URL(item.url).pathname.split("/").length;
+    const ordered=list.slice().sort((a,b)=>Number(a.kind==="direct")-Number(b.kind==="direct")||depth(a)-depth(b));
+    for(const item of ordered.slice(0,8)){
+      if(menu!==panel)return;
+      if(item.kind==="direct"){
+        const dimensions=/\/(\d+)x(\d+)\//.exec(new URL(item.url).pathname);
+        const height=item.network||item.timing?Number(dimensions?.[2])||0:video.videoHeight;
+        rows.push({item,height,format:item.format,detail:metadata(video.duration,item.bytes,false)});
+        continue;
+      }
+      try{
+        const reply=await ask("inspect",item);
+        if(!reply?.ok)failure=reply?.message||"No supported stream was found.";
+        for(const quality of reply?.qualities||[]){
+          const id=quality.trackKey;
+          const row={item,quality,height:quality.height,format:"MP4",detail:metadata(quality.seconds??video.duration,quality.estimatedBytes,true)};
+          const prior=seen.get(id);
+          if(prior!=null){
+            if(quality.height>rows[prior].height)rows[prior]=row;
+            continue;
+          }
+          if(id)seen.set(id,rows.length);
+          rows.push(row);
+        }
+      }catch{failure="Open Lumen and check browser integration.";}
+    }
+    if(menu!==panel||protectedVideo(video))return;
+    rows.sort((a,b)=>b.height-a.height||(b.quality?.rate||0)-(a.quality?.rate||0));
+    hint.textContent=rows.length?"Choose quality":failure||"No downloadable quality was found.";
+    reasons.set(video,rows.length?rows.length+" downloadable choices":hint.textContent);
+    for(const row of rows){
+      const control=document.createElement("button");
+      control.type="button";
+      control.textContent=(row.height?row.height+"p":"Original quality")+" · "+row.format+(row.detail?" · "+row.detail:"");
+      control.addEventListener("click",async event=>{
+        if(!event.isTrusted||protectedVideo(video)||!sources(video).some(s=>s.url===row.item.url))return;
+        control.disabled=true;
+        try{const reply=await ask("download",row.item,row.quality);hint.textContent=reply?.message||"No response.";}
+        catch{hint.textContent="Lumen unavailable.";}
+        finally{control.disabled=false;}
+      });
+      options.append(control);
+    }
+  }
+  function diagnose(){
+    if(!diagnostics)return [];
+    const videos=[...document.querySelectorAll("video")].slice(0,20);
+    if(!videos.length)return ["Content script active. No video elements in this frame."];
+    return videos.map((v,index)=>{
+      const list=sources(v);
+      const reason=!enabled?"Floating button disabled":excludedHere()?"Website excluded":
+        protectedVideo(v)?"Protected media or unsupported live object":document.fullscreenElement?"Fullscreen hides the overlay":
+        !visible(v)?"Player outside the visible area":!v.readyState?"Waiting for video metadata":
+        !network&&!direct(v)?"Network detection disabled":v.paused&&!direct(v)?"Play the video to associate its requests":
+        list.length?(reasons.get(v)||list.length+" associated sources. Open the button to check qualities."):
+        xSite&&!posterKey(v)?"Missing X player media ID":candidates.length?"Requests seen, but no unique source matches this player":"No supported media requests observed";
+      return "Video "+(index+1)+": "+reason+(list.length?"\n"+list.map(item=>item.url).join("\n"):"");
+    });
   }
   function refresh(){
     scheduled=false;
@@ -80,11 +173,15 @@
     }
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
-  function updateSettings(s){types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];schedule();fetchCandidates();}
-  const defaults={videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[]};
+  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];schedule();fetchCandidates();}
+  const defaults={diagnostics:false,videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[]};
   chrome.storage.local.get(defaults).then(updateSettings);
-  chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local")chrome.storage.local.get(defaults).then(updateSettings);});
-  chrome.runtime.onMessage.addListener(message=>{if(message?.action==="mediaChanged")fetchCandidates();});
+  chrome.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if("diagnostics" in changes)diagnostics=changes.diagnostics.newValue===true;
+    if(Object.keys(changes).some(key=>key!=="diagnostics"))chrome.storage.local.get(defaults).then(updateSettings);});
+  chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+    if(message?.action==="mediaChanged")fetchCandidates();
+    if(message?.action==="diagnosePlayers"&&sender.id===chrome.runtime.id){reply(diagnose());}
+  });
   document.addEventListener("encrypted",e=>{if(e.target instanceof HTMLMediaElement){protectedPlayers.add(e.target);closeMenu();schedule();}},true);
   for(const event of ["play","playing","loadedmetadata","pause","emptied","ended"])document.addEventListener(event,()=>{closeMenu();schedule();if(event==="play"||event==="playing"||event==="loadedmetadata")fetchCandidates();},true);
   new MutationObserver(records=>{if(records.some(r=>r.target!==root))schedule();}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["src"]});

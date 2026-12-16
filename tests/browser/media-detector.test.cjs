@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {classify,safeUrl,label}=require("../../browser/chromium/media-detector.js");
+const {classify,safeUrl,label,xMediaKey,progressiveX}=require("../../browser/chromium/media-detector.js");
 assert.equal(classify("https://cdn.example/video.mp4?token=example",[],"media").format,"MP4");
 assert.equal(classify("https://cdn.example/video?id=1",[{name:"Content-Type",value:"video/webm; charset=binary"}],"media").format,"WebM");
 assert.equal(classify("https://cdn.example/master.m3u8",[],"xmlhttprequest").kind,"hls");
@@ -10,7 +10,13 @@ assert.equal(classify("https://cdn.example/chunk.ts",[{name:"content-type",value
 assert.equal(safeUrl("blob:https://example.com/id"),null);
 assert.equal(safeUrl("https://user:pass@example.com/video.mp4"),null);
 assert.equal(label("https://cdn.example/video.mp4?private=token","MP4"),"video.mp4");
-console.log("Media classification tests passed.");
+const xMovie="https://video.twimg.com/ext_tw_video/123/pu/vid/avc1/1280x720/video.mp4";
+assert.equal(classify(xMovie,[],"xmlhttprequest").kind,"direct");
+assert.equal(xMediaKey("https://pbs.twimg.com/ext_tw_video_thumb/123/pu/img/poster.jpg?name=small"),xMediaKey(xMovie));
+assert.equal(xMediaKey("https://pbs.twimg.com/amplify_video_thumb/123/img/poster.jpg")===xMediaKey(xMovie),false);
+assert.equal(progressiveX("https://video.twimg.com/ext_tw_video/123/pu/vid/avc1/1280x720/chunk/init.mp4"),false);
+assert.equal(classify("https://video.twimg.com/ext_tw_video/123/pu/vid/avc1/1280x720/chunk/init.mp4",[],"media"),null);
+console.log("Media classification and X media ID tests passed.");
 
 // Exercise the real worker with mocked browser events and a native host spy.
 async function handoff(){
@@ -40,13 +46,18 @@ async function handoff(){
   assert.equal((await request({action:"download",network:true,url})).ok,true);
   assert.equal(sent[0].stream,true);
   assert.equal(sent[0].url,url);
+  assert.equal((await request({action:"inspect",url,network:true})).ok,true);
+  assert.equal(sent.at(-1).action,"inspect");
+  const quality={index:1,height:720,rate:2000000};
+  assert.equal((await request({action:"download",url,network:true,quality})).ok,true);
+  assert.equal(sent.at(-1).quality.height,720);
   frame.documentId="document-b";
   assert.equal((await request({action:"download",network:true,url})).ok,false);
-  assert.equal(sent.length,1);
+  assert.equal(sent.length,3);
   await request({action:"download",network:false,url:"https://cdn.example/master.m3u8"});
-  assert.equal(sent[1].stream,true);
+  assert.equal(sent.at(-1).stream,true);
   await request({action:"download",network:false,url:"https://cdn.example/movie.mp4"});
-  assert.equal(sent[2].stream,undefined);
+  assert.equal(sent.at(-1).stream,undefined);
   console.log("Document-scoped media handoff tests passed.");
 }
 handoff().catch(error=>{console.error(error);process.exitCode=1;});
