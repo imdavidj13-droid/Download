@@ -22,14 +22,36 @@ public sealed partial class MainWindow
         if(System.Text.RegularExpressions.Regex.IsMatch(stem,@"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))name="download-"+name;
         return name;
     }
+    static bool IsBrowserStream(BrowserRequest request,Uri uri)=>request.Stream||Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd";
+    static MediaSelection SelectBrowserMedia(MediaChoice[] choices,BrowserQuality? picked,DownloadSettings settings)
+    {
+        var index=picked?.Index??(settings.PreferredHeight==0?0:Array.FindIndex(choices,x=>x.Height<=settings.PreferredHeight));
+        if(index<0&&picked==null)index=choices.Length-1;
+        if(index<0||index>=choices.Length||picked!=null&&(choices[index].Height!=picked.Height||choices[index].Rate!=picked.Rate))
+            throw new InvalidOperationException("The selected stream changed. Choose the video again in your browser.");
+        var choice=choices[index];
+        return new(index,choice.Height,choice.Rate,picked==null&&settings.AudioDefault);
+    }
+    async Task<bool> QueueBrowserImmediately(BrowserRequest request,CancellationToken token)
+    {
+        var uri=new Uri(request.Url!);
+        var settings=preferences.Current;
+        MediaSelection? media=null;
+        var stream=IsBrowserStream(request,uri);
+        if(stream)media=SelectBrowserMedia(await MediaManifest.Read(uri,settings,token),request.Quality,settings);
+        var name=CleanDownloadName(request.Filename,stream?"Video":SafeName(uri),null);
+        if(media!=null)name=Path.ChangeExtension(name,media.AudioOnly?".m4a":".mp4");
+        if(!preferences.Current.BrowserIntegration||closing)return false;
+        return QueueDownload(uri,name,media,null,null,true,token,fromBrowser:true);
+    }
     async Task<bool> BrowserDownloadDialog(BrowserRequest request,CancellationToken deadline)
     {
         var uri=new Uri(request.Url!);
         var settings=preferences.Current;
-        bool stream=request.Stream||Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd";
+        bool stream=IsBrowserStream(request,uri);
         var win=new Window{Title="Lumen — Download information"};
         browserDownloadWindow=win;
-        win.AppWindow.Resize(new SizeInt32(620,510));
+        win.AppWindow.Resize(new SizeInt32(620,565));
         win.AppWindow.TitleBar.BackgroundColor=B("window").Color;
         win.AppWindow.TitleBar.ForegroundColor=B("text").Color;
         if(win.AppWindow.Presenter is OverlappedPresenter presenter){presenter.IsAlwaysOnTop=true;presenter.IsMaximizable=false;}
@@ -52,12 +74,15 @@ public sealed partial class MainWindow
         var categories=new[]{"Videos","Music","Documents","Software","Archives","Images","Other"}.Concat(DownloadRules.Categories(settings.CategoryRules).Select(r=>r.Name)).Distinct().ToArray();
         var category=new ComboBox{Header="Category",ItemsSource=categories,SelectedItem=initialCategory,HorizontalAlignment=HorizontalAlignment.Stretch};
         panel.Children.Add(category);
-        var folder=new TextBox{Header="Save to",Text=rule?.Folder??(settings.RouteCategories?Path.Combine(settings.Destination,initialCategory):settings.Destination)};
+        var folder=new TextBox{Header="Save to",Text=settings.FolderForCategory(initialCategory)};
         var destination=Columns(-1,0);Put(destination,folder);
         var browse=Tap(Glyph("\uE8B7","accent"),"Choose destination",async ()=>{
             try{var picker=new Windows.Storage.Pickers.FolderPicker();picker.FileTypeFilter.Add("*");InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(win));var picked=await picker.PickSingleFolderAsync();if(!closed&&picked!=null)folder.Text=picked.Path;}catch{}
         },"raised");
         Put(destination,browse,1);panel.Children.Add(destination);
+        var remember=new CheckBox{Content="Remember this destination for the selected category"};
+        panel.Children.Add(remember);
+        category.SelectionChanged+=(_,_)=>{if(category.SelectedItem is string chosen){folder.Text=preferences.Current.FolderForCategory(chosen);remember.IsChecked=false;}};
         var message=T(stream?"Checking available media tracks…":"Ready to download.","mutedText",13);message.TextWrapping=TextWrapping.Wrap;panel.Children.Add(message);
         panel.Children.Add(Line());
         var actions=Horizontal();actions.HorizontalAlignment=HorizontalAlignment.Right;
@@ -81,6 +106,7 @@ public sealed partial class MainWindow
                 var filename=CleanDownloadName(name.Text,leaf,null);
                 if(stream)filename=Path.ChangeExtension(filename,media!.AudioOnly?".m4a":".mp4");
                 if(Path.GetFileNameWithoutExtension(filename).Length==0)throw new FormatException("Enter a filename.");
+                if(remember.IsChecked==true&&category.SelectedItem is string chosen)preferences.Save(preferences.Current.RememberCategory(chosen,folder.Text.Trim()));
                 accepted=QueueDownload(uri,filename,media,folder.Text.Trim(),category.SelectedItem as string,immediate,deadline,fromBrowser:true);
                 if(!closed)win.Close();
             }
@@ -106,9 +132,7 @@ public sealed partial class MainWindow
                 if(!closed)
                 {
                     var picked=request.Quality;
-                    var index=picked?.Index??0;
-                    if(index<0||index>=choices.Length||picked!=null&&(choices[index].Height!=picked.Height||choices[index].Rate!=picked.Rate))
-                        throw new InvalidOperationException("The selected stream changed. Choose the video again in your browser.");
+                    var index=SelectBrowserMedia(choices,picked,settings).Index;
                     quality.ItemsSource=choices.Select(x=>x.Label).ToArray();quality.SelectedIndex=index;quality.IsEnabled=true;
                     void Describe(){var choice=choices[quality.SelectedIndex];message.Text=choice.Audio!=null?"Separate audio track detected · will be combined with video.":choice.ExpectedAudio?"Audio is expected in this stream and will be required in the export.":"Audio, if present in the selected stream, will be preserved.";message.Foreground=B("mutedText");}
                     quality.SelectionChanged+=(_,_)=>{if(quality.SelectedIndex>=0)Describe();};Describe();
