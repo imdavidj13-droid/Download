@@ -165,7 +165,7 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("This source and output are already in your downloads.");
         var rule=DownloadRules.Categories(p.CategoryRules).FirstOrDefault(r=>r.Types.Contains(Path.GetExtension(name).TrimStart('.').ToLowerInvariant()));
         var category=customCategory??rule?.Name??Category(name);
-        var folder=customFolder??rule?.Folder??(p.RouteCategories?Path.Combine(p.Destination,category):p.Destination);
+        var folder=customFolder??p.FolderForCategory(category);
         if(!Path.IsPathFullyQualified(folder))throw new FormatException("Choose an absolute destination folder.");
         var destination=Path.Combine(folder,name);
         for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
