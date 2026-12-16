@@ -23,12 +23,13 @@ public sealed partial class MainWindow : Window
     TextBlock status = new();
     public MainWindow()
     {
-        Title = "Download";
+        Title = "Lumen";
         AppWindow.Resize(new SizeInt32(1120,690));
         showInspector = preferences.Current.ShowInspector;
         showSidebar = preferences.Current.ShowSidebar;
         cards = preferences.Current.Cards;
-        Closed += (_,_) => { foreach(var run in running.Values) run.Cancel(); };
+        RestoreHistory();
+        Closed += (_,_) => { closing=true; foreach(var run in running.Values) run.Cancel(); SaveHistory(); };
         selected = items.FirstOrDefault();
         BuildShell();
     }
@@ -51,7 +52,7 @@ public sealed partial class MainWindow : Window
         var top = new StackPanel { Spacing=8, Padding=new Thickness(12) };
         var toolbar = new CommandBar { Background=B("surface"), DefaultLabelPosition=CommandBarDefaultLabelPosition.Right };
         void Cmd(string label, Action action) { var b = new AppBarButton { Label=label, Foreground=B("text") }; b.Click+=(_,_)=>action(); toolbar.PrimaryCommands.Add(b); }
-        Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Scheduler",()=>_ = Notice("Scheduler","Scheduling is not connected yet.")); Cmd("Queues",()=>SetFilter("Queued"));
+        Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; SaveHistory(); Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Scheduler",()=>_ = Notice("Scheduler","Scheduling is not connected yet.")); Cmd("Queues",()=>SetFilter("Queued"));
         var bar = new Grid();
         bar.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         bar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -135,7 +136,7 @@ public sealed partial class MainWindow : Window
             if(s.Error is not null) details.Children.Add(new TextBlock{Text=s.Error,TextWrapping=TextWrapping.Wrap,Foreground=B("error")});
             details.Children.Add(T("Media preview not connected","mutedText",12));
         }else details.Children.Add(T("Select a download","mutedText"));
-        status.Text=$"Browser integration: not connected   |   HTTP preview   |   {items.Count(i=>i.State==TransferState.Downloading)} active   ·   {items.Count(i=>i.State==TransferState.Completed)} completed";
+        status.Text=historyError??$"Browser integration: not connected   |   HTTP preview   |   {items.Count(i=>i.State==TransferState.Downloading)} active   ·   {items.Count(i=>i.State==TransferState.Completed)} completed";
     }
     Grid TableGrid()
     {
