@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         Page("Browser integration",Info("Planned: per-browser controls, interception, extension filters and website exclusions. Not connected yet."));
         Page("Video and audio",Info("Planned: resolution, formats, audio extraction, popup placement and site exclusions. Not connected yet."));
         Page("Categories",Info("Automatic routing uses built-in file extension categories. Custom categories and paths are planned."));
-        Page("Queues and scheduler",Info("The concurrency limit applies to active HTTP downloads. Priority and timed schedules are planned."));
+        Page("Queues and scheduler",Info("The concurrency limit applies to active HTTP downloads. Use Scheduler to set a queued download’s priority and earliest start time. Schedules run while Lumen is open."));
         Page("Notifications",Info("Planned: completion and error alerts, sounds and individual progress windows."));
         Page("Appearance",sidebar,inspector,card,themeButton);
         Page("Privacy and security",Info("HTTP(S) only, normal TLS validation, no automatic execution, no stored browser cookies. History retention and permission management are planned."));
@@ -65,6 +65,6 @@ public sealed partial class MainWindow
         if(openTheme){await Options();return;}
         if(result!=ContentDialogResult.Primary)return;
         showSidebar=preferences.Current.ShowSidebar;showInspector=preferences.Current.ShowInspector;cards=preferences.Current.Cards;BuildShell();
-        if(preferences.Current.StartImmediately)Pump();
+        Pump();
     }
 }
