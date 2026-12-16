@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Lumen Browser Integration",
+  "version": "0.1.0",
+  "description": "Send links and directly downloadable videos to Lumen.",
+  "permissions": [
+    "nativeMessaging",
+    "contextMenus",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "video.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
