@@ -1,8 +1,13 @@
 namespace Download.Core;
+public enum DownloadPriority { Low, Normal, High }
 public enum TransferState { Downloading, Paused, Completed, Queued, Stopped, Failed }
 public sealed record DownloadItem(string Name, string Category, string Size, int Progress, string Speed, string Remaining, TransferState State, string Source)
 {
     public Guid Id {get;init;} = Guid.NewGuid();
+    public DownloadPriority Priority {get;init;} = DownloadPriority.Normal;
+    public DateTimeOffset AddedAt {get;init;} = DateTimeOffset.UtcNow;
+    public DateTimeOffset? NotBefore {get;init;}
+    public bool StartRequested {get;init;}
     public long Bytes {get;init;}
     public string? Destination {get;init;}
     public string? Error {get;init;}
