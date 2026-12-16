@@ -1,0 +1,51 @@
+using System.Text.Json;
+namespace Download.Core;
+public sealed record DownloadSettings
+{
+    public int SchemaVersion {get;init;} = 1;
+    public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    public bool StartImmediately {get;init;} = true;
+    public int MaxActive {get;init;} = 3;
+    public int IdleTimeoutSeconds {get;init;} = 45;
+    public int RetryCount {get;init;} = 2;
+    public int SpeedLimitKiB {get;init;} = 0;
+    public bool ResumePartial {get;init;} = true;
+    public bool UseSystemProxy {get;init;} = true;
+    public bool RouteCategories {get;init;} = false;
+    public bool ShowSidebar {get;init;} = true;
+    public bool ShowInspector {get;init;} = true;
+    public bool Cards {get;init;} = false;
+    public DownloadSettings Validate()
+    {
+        if(SchemaVersion!=1 || string.IsNullOrWhiteSpace(Destination) || !Path.IsPathFullyQualified(Destination) ||
+           MaxActive is <1 or >16 || IdleTimeoutSeconds is <5 or >600 || RetryCount is <0 or >10 || SpeedLimitKiB is <0 or >1000000)
+            throw new FormatException("Invalid settings. Use an absolute folder path and values within the displayed ranges.");
+        return this;
+    }
+}
+public sealed class SettingsStore
+{
+    public string Location {get;}
+    public DownloadSettings Current {get;private set;}
+    public string? LoadWarning {get;private set;}
+    public SettingsStore(string folder)
+    {
+        Location=Path.Combine(folder,"settings.json");
+        try { Current=File.Exists(Location)?Parse(File.ReadAllText(Location)):new DownloadSettings(); }
+        catch(Exception) { Current=new(); LoadWarning="Saved settings could not be read; defaults are active."; }
+    }
+    public static DownloadSettings Parse(string json)
+    {
+        if(json.Length>65536)throw new FormatException("Settings file too large.");
+        return (JsonSerializer.Deserialize<DownloadSettings>(json,new JsonSerializerOptions{UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow})??throw new FormatException("Invalid settings.")).Validate();
+    }
+    public static string Serialize(DownloadSettings value)=>JsonSerializer.Serialize(value.Validate(),new JsonSerializerOptions{WriteIndented=true});
+    public void Save(DownloadSettings value)
+    {
+        var json=Serialize(value);
+        Directory.CreateDirectory(Path.GetDirectoryName(Location)!);
+        File.WriteAllText(Location+".tmp",json);
+        File.Move(Location+".tmp",Location,true);
+        Current=value; LoadWarning=null;
+    }
+}

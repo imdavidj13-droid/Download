@@ -1,6 +1,12 @@
 namespace Download.Core;
-public enum TransferState { Downloading, Paused, Completed, Queued, Stopped }
-public sealed record DownloadItem(string Name, string Category, string Size, int Progress, string Speed, string Remaining, TransferState State, string Source);
+public enum TransferState { Downloading, Paused, Completed, Queued, Stopped, Failed }
+public sealed record DownloadItem(string Name, string Category, string Size, int Progress, string Speed, string Remaining, TransferState State, string Source)
+{
+    public Guid Id {get;init;} = Guid.NewGuid();
+    public long Bytes {get;init;}
+    public string? Destination {get;init;}
+    public string? Error {get;init;}
+}
 public static class SampleDownloads
 {
     public static IReadOnlyList<DownloadItem> Create() =>
