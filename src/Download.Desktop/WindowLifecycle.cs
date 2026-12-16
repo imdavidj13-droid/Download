@@ -77,6 +77,7 @@ public sealed partial class MainWindow
         var item=items.FirstOrDefault(x=>x.Id==id);
         if(item is not null)tray?.Notify(failed?"Download failed":"Download complete",item.Name,failed,preferences.Current.Sound);
     }
+    internal void RequestInstallerShutdown(){if(!exitInProgress)_=ExitGracefully();}
     async Task ExitGracefully()
     {
         if(exitInProgress)return;
