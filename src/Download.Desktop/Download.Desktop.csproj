@@ -13,6 +13,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Download</AssemblyName>
+    <Product>Lumen</Product>
+    <Title>Lumen</Title>
+    <Description>Lumen download manager (development preview)</Description>
     <RootNamespace>Download.Desktop</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
