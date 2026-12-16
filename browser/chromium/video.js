@@ -3,7 +3,7 @@
   const known=new Map(), protectedPlayers=new WeakSet();
   let diagnostics=false;
   let family=null,menuVideo=null,menuIdentity=null;
-  const associations=new WeakMap();
+  const associations=new WeakMap(),xBindings=new WeakMap();
   const observedTiming=new Map();
   let lastTimingScan=0;
   const sourceTTL=30*60*1000;
@@ -39,15 +39,27 @@
     const own=LumenMedia.xMediaKey(v.poster)||LumenMedia.xMediaKey(v.getAttribute("poster"))||LumenMedia.xMediaKey(v.currentSrc);
     if(own)return own;
     const container=v.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]');
-    if(!container)return null;
     const urls=[];
+    if(container){
     for(const img of container.querySelectorAll("img"))urls.push(img.currentSrc,img.src);
     // Some X layouts use a poster background instead of an img element.
     for(const node of [container,...container.querySelectorAll('[style*="background-image"]')]){
       const css=node.style.backgroundImage;
       for(const match of css.matchAll(/url\(["']?([^"')]+)["']?\)/g))urls.push(match[1]);
     }
-    return LumenMedia.uniqueXMediaKey(urls);
+    }
+    const keys=new Set(urls.map(LumenMedia.xMediaKey).filter(Boolean));
+    if(keys.size>1){xBindings.delete(v);return null;}
+    if(keys.size===1)return [...keys][0];
+    // Posters are often removed once playback begins. Retain the previously
+    // verified ID only for the same media object and the same timeline post.
+    const binding=xBindings.get(v),source=v.currentSrc||v.src||v.srcObject;
+    if(binding&&source&&binding.source===source&&binding.post===postIdentity(v))return binding.key;
+    return null;
+  }
+  function postIdentity(v){
+    const article=v.closest("article");
+    return article?.querySelector('a[href*="/status/"] time')?.closest("a")?.getAttribute("href")||article||null;
   }
   function identity(v){return JSON.stringify([location.origin,v.currentSrc||v.src||"",posterKey(v)]);}
   function allowedSource(c){
@@ -74,7 +86,7 @@
     return [...observedTiming.values()];
   }
   function sources(v){
-    if(protectedVideo(v)){associations.delete(v);return [];}
+    if(protectedVideo(v)){associations.delete(v);xBindings.delete(v);return [];}
     const own=direct(v);
     if(own)return [{...own,network:!!own.network,bytes:candidates.find(c=>c.url===own.url)?.bytes}];
     if(!network)return [];
@@ -87,7 +99,10 @@
       // or is waiting for metadata. Never guess from unrelated timeline posts.
       if(!key)return [];
       const found=[...timingSources(),...candidates.filter(c=>LumenMedia.isXVideoSource(c.url)&&Date.now()-c.seen<sourceTTL).map(c=>({...c,network:true}))];
-      return [...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key&&allowedSource(c)).map(c=>[c.url,c])).values()];
+      const matched=[...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key&&allowedSource(c)).map(c=>[c.url,c])).values()];
+      const source=v.currentSrc||v.src||v.srcObject;
+      if(matched.length&&source)xBindings.set(v,{key,source,post:postIdentity(v)});
+      return matched;
     }
     if(!(v.currentSrc.startsWith("blob:")||workerMedia(v)))return [];
     const players=[...document.querySelectorAll("video")].filter(player=>player.isConnected);
@@ -261,9 +276,9 @@
     if(message?.action==="mediaChanged")fetchCandidates();
     if(message?.action==="diagnosePlayers"&&sender.id===chrome.runtime.id){reply(diagnose());}
   });
-  document.addEventListener("encrypted",e=>{if(e.target instanceof HTMLMediaElement){protectedPlayers.add(e.target);associations.delete(e.target);if(menuVideo===e.target)closeMenu();schedule();}},true);
+  document.addEventListener("encrypted",e=>{if(e.target instanceof HTMLMediaElement){protectedPlayers.add(e.target);associations.delete(e.target);xBindings.delete(e.target);if(menuVideo===e.target)closeMenu();schedule();}},true);
   for(const event of ["play","playing","loadedmetadata","pause","emptied","ended","durationchange"])document.addEventListener(event,e=>{
-    if(event==="emptied"){associations.delete(e.target);if(menuVideo===e.target)closeMenu();}
+    if(event==="emptied"){associations.delete(e.target);xBindings.delete(e.target);if(menuVideo===e.target)closeMenu();}
     schedule();if(["play","playing","loadedmetadata","durationchange"].includes(event))fetchCandidates();
   },true);
   new MutationObserver(records=>{if(records.some(r=>r.target!==root))schedule();}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["src","poster","style"]});
