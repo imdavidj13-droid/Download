@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "download.dark",
+  "name": "Download Dark",
+  "base": "dark",
+  "palette": {
+    "window": "#141824",
+    "surface": "#1B2030",
+    "raised": "#242A3A",
+    "border": "#343A4C",
+    "text": "#F4F3F9",
+    "mutedText": "#B8BDCC",
+    "accent": "#A78BFA",
+    "onAccent": "#171029",
+    "selection": "#392D59",
+    "success": "#54D68A",
+    "warning": "#F5C451",
+    "error": "#FF818A",
+    "progressTrack": "#3C4053"
+  },
+  "metrics": {
+    "density": "compact",
+    "cornerRadius": 6,
+    "fontSize": 14
+  },
+  "shell": {
+    "sidebarVisible": true,
+    "inspectorVisible": true,
+    "defaultView": "table"
+  }
+}
