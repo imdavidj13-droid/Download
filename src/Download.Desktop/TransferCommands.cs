@@ -176,6 +176,7 @@ public sealed partial class MainWindow
             void Report(TransferProgress p)=>DispatcherQueue.TryEnqueue(()=>
             {
                 if(closing||!running.TryGetValue(id,out var active)||active!=cts)return;
+                rates[id]=p.BytesPerSecond;
                 Update(id,i=>i with{Bytes=p.Total??p.Received,Size=p.Total.HasValue?FormatBytes(p.Total.Value):FormatBytes(p.Received)+" +",Progress=p.Percent??(p.Total is >0?(int)Math.Clamp(100.0*p.Received/p.Total.Value,0,99):0),Speed=FormatBytes((long)p.BytesPerSecond)+"/s",Remaining=p.Stage??(p.Total.HasValue&&p.BytesPerSecond>0?TimeSpan.FromSeconds(Math.Min(864000,Math.Max(0,(p.Total.Value-p.Received)/p.BytesPerSecond))).ToString(@"hh\:mm\:ss"):"—")},false);
             });
             var item=items.First(i=>i.Id==id);
@@ -192,7 +193,7 @@ public sealed partial class MainWindow
             Update(id,i=>i with{State=target,StartRequested=false,Speed="—",Remaining="—",Progress=target==TransferState.Stopped?0:i.Progress});
         }
         catch(Exception e){Update(id,i=>i with{State=TransferState.Failed,StartRequested=false,Error=e.Message,Speed="—",Remaining="—"});NotifyTransfer(id,true);}
-        finally{running.Remove(id);requestedStops.Remove(id);cts.Dispose();if(!closing){RefreshProgressWindow(id);UpdateTray();Pump();}}
+        finally{rates.Remove(id);running.Remove(id);requestedStops.Remove(id);cts.Dispose();if(!closing){RefreshProgressWindow(id);UpdateTray();Pump();}}
     }
     void DeleteSelected()
     {

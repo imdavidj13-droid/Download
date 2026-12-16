@@ -130,3 +130,27 @@ jobs:
           gh release download "v0.6.$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" --dir check
           cd check
           sha256sum -c ../SHA256SUMS.txt
+  visual:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Render actual WinUI windows with a disposable sample profile
+        run: ./tests/visual/review.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lumen-WinUI-review
+          path: review/*.png
+          if-no-files-found: error
+      - name: Collect screenshot evidence for in-chat review
+        if: always()
+        run: |
+          foreach($picture in Get-ChildItem review/Lumen-*.png){
+            $data=[Convert]::ToBase64String([IO.File]::ReadAllBytes($picture.FullName))
+            for($i=0;$i -lt $data.Length;$i+=6000){
+              Write-Output "REVIEW_IMAGE $($picture.Name) $($data.Substring($i,[math]::Min(6000,$data.Length-$i)))"
+            }
+          }

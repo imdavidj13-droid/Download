@@ -20,7 +20,7 @@
   },
   "metrics": {
     "density": "compact",
-    "cornerRadius": 6,
+    "cornerRadius": 9,
     "fontSize": 14
   },
   "shell": {

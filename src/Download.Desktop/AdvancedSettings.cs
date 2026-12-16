@@ -6,7 +6,7 @@ using WinRT.Interop;
 namespace Download.Desktop;
 public sealed partial class MainWindow
 {
-    async Task AdvancedSettings()
+    async Task AdvancedSettings(string section="General")
     {
         var original=preferences.Current;
         var folder=new TextBox{Header="Default download folder",Text=original.Destination};
@@ -69,8 +69,8 @@ public sealed partial class MainWindow
         Page("Advanced",backup,restore,reset,Info($"Diagnostics · Lumen {BuildVersion} · {running.Count} running · {items.Count} records · FFmpeg {(File.Exists(original.FfmpegPath==""?Path.Combine(AppContext.BaseDirectory,"ffmpeg.exe"):original.FfmpegPath)?"found":"missing")}"),Info(historyError??history.Warning??"Local history available"),Info(preferences.Location));
         Page("Updates",Info("Installed version "+BuildVersion+". Manual checks include previews. Lumen never automatically runs updates."),updates);
         var grid=new Grid{Width=620,Height=420,ColumnSpacing=10};grid.ColumnDefinitions.Add(new(){Width=new GridLength(185)});grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        var list=new ListView{ItemsSource=pages.Keys.ToArray(),SelectedIndex=0};
-        var body=new ScrollViewer{Content=pages["General"],VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var list=new ListView{ItemsSource=pages.Keys.ToArray(),SelectedItem=section};
+        var body=new ScrollViewer{Content=pages[section],VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is string s)body.Content=pages[s];};
         grid.Children.Add(list);Grid.SetColumn(body,1);grid.Children.Add(body);
         var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Settings",Content=grid,PrimaryButtonText="Apply",CloseButtonText="Cancel"};

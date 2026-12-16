@@ -4,23 +4,23 @@
   "name": "Lumen Dark",
   "base": "dark",
   "palette": {
-    "window": "#141824",
-    "surface": "#1B2030",
-    "raised": "#242A3A",
-    "border": "#343A4C",
-    "text": "#F4F3F9",
-    "mutedText": "#B8BDCC",
-    "accent": "#A78BFA",
-    "onAccent": "#171029",
-    "selection": "#392D59",
-    "success": "#54D68A",
-    "warning": "#F5C451",
-    "error": "#FF818A",
-    "progressTrack": "#3C4053"
+    "window": "#0C0E18",
+    "surface": "#141725",
+    "raised": "#1C2031",
+    "border": "#272B3C",
+    "text": "#F2F3FB",
+    "mutedText": "#B1B8D0",
+    "accent": "#B48AFF",
+    "onAccent": "#160C29",
+    "selection": "#342257",
+    "success": "#55D99A",
+    "warning": "#F3BC4B",
+    "error": "#FC657B",
+    "progressTrack": "#303449"
   },
   "metrics": {
     "density": "compact",
-    "cornerRadius": 6,
+    "cornerRadius": 9,
     "fontSize": 14
   },
   "shell": {

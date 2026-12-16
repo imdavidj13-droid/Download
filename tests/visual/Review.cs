@@ -1,0 +1,78 @@
+// Copied only into the CI review build. The installer never includes this driver.
+using Download.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Streams;
+using Windows.Security.Cryptography;
+namespace Download.Desktop;
+
+public sealed partial class MainWindow
+{
+    static async Task Snapshot(FrameworkElement view,string name)
+    {
+        await Task.Delay(650);
+        view.UpdateLayout();
+        var bitmap=new RenderTargetBitmap();
+        await bitmap.RenderAsync(view);
+        var pixels=await bitmap.GetPixelsAsync();
+        CryptographicBuffer.CopyToByteArray(pixels,out var bytes);
+        if(bitmap.PixelWidth<100||bytes.Distinct().Count()<20)throw new Exception("Empty render: "+name);
+        using var output=new InMemoryRandomAccessStream();
+        var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId,output);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Premultiplied,(uint)bitmap.PixelWidth,(uint)bitmap.PixelHeight,96,96,bytes);
+        await encoder.FlushAsync();
+        output.Seek(0);
+        using var reader=new DataReader(output.GetInputStreamAt(0));
+        var png=new byte[checked((int)output.Size)];
+        await reader.LoadAsync((uint)png.Length);
+        reader.ReadBytes(png);
+        File.WriteAllBytes(Path.Combine(Environment.GetEnvironmentVariable("LUMEN_REVIEW")!,name+".png"),png);
+    }
+    async Task ReviewDialog(Task open,string name)
+    {
+        await Task.Delay(900);
+        var popup=VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p=>p.Child).OfType<FrameworkElement>().MaxBy(p=>p.ActualHeight*p.ActualWidth)!;
+        await Snapshot(popup,name);
+        ContentDialog? Find(DependencyObject node)
+        {
+            if(node is ContentDialog dialog)return dialog;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                if(Find(VisualTreeHelper.GetChild(node,i)) is {} found)return found;
+            return null;
+        }
+        Find(popup)?.Hide();
+        await open.WaitAsync(TimeSpan.FromSeconds(4));
+    }
+    internal async void RunReview()
+    {
+        try
+        {
+            if(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||items.Count>0)throw new Exception("Expected fresh hosted runner.");
+            queueTimer?.Stop();
+            await Task.Delay(800);
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1440,924));
+            items.AddRange(SampleDownloads.Create());
+            items[0]=items[0] with{Name="Space_Documentary_4K.mp4",Media=new MediaSelection(0,2160,12500000,false)};
+            items.Add(new("Windows11_24H2.iso","Software","6.8 GB",0,"—","—",TransferState.Queued,"https://example.org/windows.iso"));
+            for(int i=0;i<items.Count;i++)items[i]=items[i] with{Destination=Path.Combine(@"D:\Downloads",items[i].Category,items[i].Name)};
+            selected=items[0];
+            marked.Add(selected.Id);Refresh();
+            await Snapshot(root,"Lumen-Dark");
+            ShowProgress(selected.Id);
+            await Snapshot((FrameworkElement)progressWindows[selected.Id].Window.Content,"Lumen-Progress");
+            CloseProgressWindows();
+            await ReviewDialog(AdvancedSettings(),"Lumen-Settings");
+            await ReviewDialog(AddUrl(),"Lumen-Add");
+            theme.Select("light");BuildShell();
+            await Snapshot(root,"Lumen-Light");
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1050,710));
+            await Snapshot(root,"Lumen-Compact");
+            Environment.Exit(0);
+        }
+        catch(Exception e){App.Trace(e.ToString());Environment.Exit(1);}
+    }
+}
