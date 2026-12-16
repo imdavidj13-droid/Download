@@ -80,7 +80,7 @@ public sealed partial class MainWindow
     async Task ExitGracefully()
     {
         if(exitInProgress)return;
-        exitInProgress=true;closing=true;queueTimer?.Stop();
+        exitInProgress=true;closing=true;queueTimer?.Stop();browserDownloadWindow?.Close();
         foreach(var pair in running.ToArray()){requestedStops[pair.Key]=TransferState.Paused;pair.Value.Cancel();}
         // Keep the dispatcher alive until cancellation has flushed transfer checkpoints.
         while(running.Count>0)await Task.Delay(100);
