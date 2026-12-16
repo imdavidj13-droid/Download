@@ -23,6 +23,7 @@ RestartApplications=no
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
+Source: "close-lumen.ps1"; Flags: dontcopy noencryption
 Source: "..\artifacts\Download\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{group}\Lumen"; Filename: "{app}\Download.exe"
@@ -41,6 +42,35 @@ Root: HKCU; Subkey: "Software\Mozilla\{#Host}"; ValueType: string; ValueData: "{
 Type: files; Name: "{app}\chromium-host.json"
 Type: files; Name: "{app}\firefox-host.json"
 [Code]
+function CloseLumenForUpgrade(ForceClose: Boolean): Integer;
+var
+  Params: String;
+  ExitCode: Integer;
+begin
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\close-lumen.ps1') + '" -InstallDir "' + ExpandConstant('{app}') + '"';
+  if ForceClose then Params := Params + ' -ForceClose';
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+    Result := ExitCode
+  else
+    Result := 3;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Status: Integer;
+begin
+  Result := '';
+  ExtractTemporaryFile('close-lumen.ps1');
+  Status := CloseLumenForUpgrade(False);
+  if Status = 0 then exit;
+  if (Status = 2) and not WizardSilent then begin
+    if MsgBox('Lumen has not exited. Force close only Lumen processes in this installation folder? Active downloads may need to recover from their last saved checkpoint.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      Status := CloseLumenForUpgrade(True);
+  end;
+  if Status <> 0 then
+    Result := 'Lumen could not be closed safely. Exit Lumen from its notification-area menu and close any active Lumen browser download dialogs, then retry.';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Prefix: String;
