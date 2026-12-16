@@ -58,7 +58,7 @@ public sealed class HttpTransfer
         {
             if(response.StatusCode!=HttpStatusCode.OK)throw new IOException("Unexpected response status.");
             offset=0;total=response.Content.Headers.ContentLength;
-            strongTag=etag is {IsWeak:false}?etag.ToString():null;representation=effective;previousTotal=total;
+            strongTag=null;representation=null;previousTotal=null;
         }
         await using var source=await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
         long received=offset;
@@ -66,6 +66,7 @@ public sealed class HttpTransfer
         var buffer=new byte[128*1024];
         await using(var output=new FileStream(PartialPath,offset>0?FileMode.Append:FileMode.Create,FileAccess.Write,FileShare.None,buffer.Length,true))
         {
+            if(offset==0){strongTag=etag is {IsWeak:false}?etag.ToString():null;representation=effective;previousTotal=total;}
             report(new(received,total,0));
             while(true)
             {
