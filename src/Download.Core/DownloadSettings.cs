@@ -4,6 +4,7 @@ public sealed record DownloadSettings
 {
     public int SchemaVersion {get;init;} = 1;
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    public bool BrowserIntegration {get;init;} = true;
     public bool StartWithWindows {get;init;} = false;
     public bool StartMinimized {get;init;} = true;
     public bool CloseToTray {get;init;} = true;
