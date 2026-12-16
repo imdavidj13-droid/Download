@@ -1,0 +1,9 @@
+# D3b — Background lifecycle and notifications
+
+Implemented a native notification-area icon using Windows Shell_NotifyIcon and a window subclass. Closing the main window hides it when Close to tray is enabled and the tray icon is available. The dispatcher, scheduler and active transfer tasks remain alive; hidden UI refresh is suppressed. The tray menu offers Open Lumen, Add download, Pause all, Resume paused, Settings and Exit. If the tray is unavailable, closing follows the explicit exit path. Explorer restart requests recreate the icon. The icon currently uses the standard Windows application icon until Lumen branding assets are available.
+
+Exit stops scheduling, requests cancellation of all running transfers and waits for their checkpoint flush and state transitions before closing. Windows shutdown, forced termination and restart remain subject to OS termination; durable checkpoints provide conservative recovery. There is no Windows service.
+
+General settings include opt-in current-user Windows startup, start in tray on startup, and keep downloading when the main window closes. Windows startup registration uses HKCU Run and the current executable path. Moving the preview executable can invalidate this path; installer registration and cleanup are pending. Notification preferences control completion and error alerts and optional per-download progress windows. Native notification delivery depends on Windows settings. Progress windows show the selected transfer's status, percentage, speed and time remaining with pause, resume and stop commands; they close when the main window hides or themes change.
+
+Prior D2c build #27 passed. D3a and D3b require CI verification and manual Windows lifecycle tests. Named queues, recurring schedules, startup reactivation of an existing process, custom sounds, branded tray icon, notification actions, and installer remain outstanding.
