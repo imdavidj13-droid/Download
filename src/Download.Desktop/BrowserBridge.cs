@@ -76,19 +76,18 @@ public sealed partial class MainWindow
         {
             try
             {
-                ShowMain();
-                bool accepted=await AddUrl(request.Url,false,request.Filename,token);
+                bool accepted=await BrowserDownloadDialog(request,token);
                 return new(accepted,accepted?"Queued in Lumen.":"Continue in browser.");
             }
             finally{browserPrompt=false;}
         }
-        _=ConfirmBrowserDownload(request.Url!,request.Stream,request.Quality);
-        return new(true,"Request sent. Confirm the download in Lumen.");
+        _=ConfirmBrowserDownload(request);
+        return new(true,"Download information window opened.");
     }
-    async Task ConfirmBrowserDownload(string url,bool stream,BrowserQuality? quality)
+    async Task ConfirmBrowserDownload(BrowserRequest request)
     {
-        try{ShowMain();await AddUrl(url,stream,browserQuality:quality);}
-        catch{/* An existing modal dialog may prevent opening; no transfer is started. */}
+        try{await BrowserDownloadDialog(request,browserLifetime?.Token??CancellationToken.None);}
+        catch{browserDownloadWindow?.Close();}
         finally{browserPrompt=false;}
     }
     string BrowserStatus()=>!preferences.Current.BrowserIntegration?"Browser integration: disabled":
