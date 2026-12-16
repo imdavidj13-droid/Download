@@ -6,6 +6,7 @@ public sealed record DownloadSettings
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
     public bool StartImmediately {get;init;} = true;
     public int MaxActive {get;init;} = 3;
+    public int ConnectionsPerFile {get;init;} = 8;
     public int IdleTimeoutSeconds {get;init;} = 45;
     public int RetryCount {get;init;} = 2;
     public int SpeedLimitKiB {get;init;} = 0;
@@ -18,7 +19,7 @@ public sealed record DownloadSettings
     public DownloadSettings Validate()
     {
         if(SchemaVersion!=1 || string.IsNullOrWhiteSpace(Destination) || !Path.IsPathFullyQualified(Destination) ||
-           MaxActive is <1 or >16 || IdleTimeoutSeconds is <5 or >600 || RetryCount is <0 or >10 || SpeedLimitKiB is <0 or >1000000)
+           MaxActive is <1 or >16 || ConnectionsPerFile is <1 or >32 || IdleTimeoutSeconds is <5 or >600 || RetryCount is <0 or >10 || SpeedLimitKiB is <0 or >1000000)
             throw new FormatException("Invalid settings. Use an absolute folder path and values within the displayed ranges.");
         return this;
     }
