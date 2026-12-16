@@ -61,10 +61,10 @@ public sealed partial class MainWindow
         var value=SettingsStore.Parse(await FileIO.ReadTextAsync(file)) with
         {
             StartWithWindows=current.StartWithWindows,FfmpegPath=current.FfmpegPath,
-            ProxyUrl=current.ProxyUrl,UseSystemProxy=current.UseSystemProxy,BrowserIntegration=current.BrowserIntegration
+            ProxyUrl=current.ProxyUrl,UseSystemProxy=current.UseSystemProxy,BrowserIntegration=current.BrowserIntegration,SkipBrowserConfirmation=current.SkipBrowserConfirmation
         };
         var prompt=new ContentDialog{XamlRoot=root.XamlRoot,Title="Import download settings?",
-            Content=$"Default folder: {value.Destination}\nCustom routing: {value.CategoryRules}\nOnly import trusted files. Startup, browser, proxy and FFmpeg settings stay unchanged.",
+            Content=$"Default folder: {value.Destination}\nCustom routing: {value.CategoryRules}\nOnly import trusted files. Startup, browser confirmation, browser integration, proxy and FFmpeg settings stay unchanged.",
             PrimaryButtonText="Import",CloseButtonText="Cancel"};
         if(await prompt.ShowAsync()!=ContentDialogResult.Primary)return;
         preferences.Save(value);
