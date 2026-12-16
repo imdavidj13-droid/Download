@@ -16,8 +16,8 @@ public sealed partial class MainWindow
         {
             if(exitAuthorized)return;
             e.Cancel=true;
-            if(!exitInProgress&&preferences.Current.CloseToTray&&tray.Available)HideToTray();
-            else _=ExitGracefully();
+            if(!exitInProgress&&preferences.Current.CloseToTray&&tray?.Available==true)HideToTray();
+            else DispatcherQueue.TryEnqueue(()=>_=ExitGracefully());
         };
         Closed+=(_,_)=>{tray?.Dispose();CloseProgressWindows();};
         UpdateTray();
