@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         var ffmpeg=new TextBox{Header="Path to trusted ffmpeg.exe",Text=original.FfmpegPath,PlaceholderText="Default: beside Download.exe"};
         var height=Number("Preferred maximum height (0 = best available)",original.PreferredHeight,0,8640);
         var audioOnly=new CheckBox{Content="Prefer M4A audio",IsChecked=original.AudioDefault};
-        var copyAudio=new CheckBox{Content="Copy original audio (disable for AAC conversion)",IsChecked=original.CopyAudio};
+        var copyAudio=new CheckBox{Content="Prefer original audio with AAC fallback",IsChecked=original.CopyAudio};
         Page("Video and audio",ffmpeg,height,audioOnly,copyAudio,Info("Lumen downloads clear on-demand streams locally. Choose MP4 video or M4A audio when adding a stream. Completed parts are checked on resume."));
         Page("Browser integration",browser,Info(BrowserStatus()),Info("Enable browser download interception, video detection and exclusions in each installed extension. Browser requests require desktop confirmation."));
 

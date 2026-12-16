@@ -109,9 +109,9 @@ public sealed partial class MainWindow : Window
         if(!cards)
         {
             var header=TableGrid();
-            foreach(var (label,col) in new[]{("Name",0),("Size",1),("Progress",2),("Speed",3),("Time left",4),("Status",5)})
+            foreach(var (label,col) in new[]{("Name",0),("Size",1),("Progress",2),("Speed",3),("ETA / parts",4),("Status",5)})
             {
-                var title=label;FrameworkElement control=label is "Speed" or "Time left"?T(label,"mutedText",12):Action(label+(sort==label?(ascending?" ↑":" ↓"):""),()=>{if(sort==title)ascending=!ascending;else{sort=title;ascending=true;}Refresh();});
+                var title=label;FrameworkElement control=label is "Speed" or "ETA / parts"?T(label,"mutedText",12):Action(label+(sort==label?(ascending?" ↑":" ↓"):""),()=>{if(sort==title)ascending=!ascending;else{sort=title;ascending=true;}Refresh();});
                 Grid.SetColumn(control,col);header.Children.Add(control);
             }rows.Children.Add(header);
         }
@@ -126,14 +126,15 @@ public sealed partial class MainWindow : Window
                 for(int i=0;i<values.Length;i++){Grid.SetColumn(values[i],i);row.Children.Add(values[i]);}
             }
             var button=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(0),Background=B(item==selected?"selection":"surface"),Foreground=B("text"),BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(cards?theme.Current.CornerRadius:0)};
-            AutomationProperties.SetName(button,item.Name);button.Click+=(_,_)=>{selected=item;Refresh();};button.DoubleTapped+=(_,_)=>ShowProgress(item.Id);rows.Children.Add(button);
+            ToolTipService.SetToolTip(button,item.Error??item.Name);
+            AutomationProperties.SetName(button,$"{item.Name}, {item.State}, {item.Progress}%");button.Click+=(_,_)=>{selected=item;Refresh();};button.DoubleTapped+=(_,_)=>ShowProgress(item.Id);rows.Children.Add(button);
         }
         details.Children.Clear();details.Children.Add(T("File details","text",18));
         if(selected is { } s)
         {
             details.Children.Add(new TextBlock{Text=s.Name,TextWrapping=TextWrapping.Wrap,FontSize=16,Foreground=B("text")});
             details.Children.Add(Progress(s));
-            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Queue",s.QueueName),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":Uri.TryCreate(s.Source,UriKind.Absolute,out var address)?address.Host:"Unavailable")})
+            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),(s.Media==null?"Time left":"Stream",s.Remaining),("Queue",s.QueueName),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":Uri.TryCreate(s.Source,UriKind.Absolute,out var address)?address.Host:"Unavailable")})
             {details.Children.Add(T(value.Item1,"mutedText",12));details.Children.Add(new TextBlock{Text=value.Item2,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});}
             if(s.Destination is not null) details.Children.Add(new TextBlock{Text=s.Destination,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});
             if(s.Error is not null) details.Children.Add(new TextBlock{Text=s.Error,TextWrapping=TextWrapping.Wrap,Foreground=B("error")});

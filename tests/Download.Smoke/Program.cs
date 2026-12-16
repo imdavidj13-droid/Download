@@ -94,6 +94,11 @@ try
     var migrated=new DownloadHistory(migrationFolder);
     Check(migrated.Load().Single()==record,"Legacy history migration failed.");
     Check(File.Exists(legacy)&&File.Exists(migrated.Location),"Migration must retain original and create database.");
+    if(OperatingSystem.IsWindows())
+    {
+        Check(File.ReadAllText(legacy).StartsWith("dpapi:"),"Legacy history is still plain text.");
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(migrated.Location)).Contains(record.Source),"Exposed history source.");
+    }
     migrated.Save(Array.Empty<DownloadItem>());
     Check(new DownloadHistory(migrationFolder).Load().Count==0,"Deleted history must not be reimported.");
     var now=DateTimeOffset.UtcNow;

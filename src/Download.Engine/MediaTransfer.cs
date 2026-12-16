@@ -76,20 +76,28 @@ public static class MediaTransfer
             Progress(0,"Exporting");
             if(selection.AudioOnly)Args("-map","0:a:0","-vn");
             else Args("-map","0:v:0","-map",tracks.Count==2?"1:a:0":"0:a:0?","-c:v","copy");
-            if(settings.CopyAudio)Args("-c:a","copy");
-            else Args("-c:a","aac","-b:a","192k");
+
             var result=Path.Combine(work.FullName,selection.AudioOnly?"export.m4a":"export.mp4");
-            File.Delete(result);
-            Args("-movflags","+faststart",result);
-            using var process=Process.Start(start)??throw new IOException("Cannot start FFmpeg.");
-            try{await process.WaitForExitAsync(token).ConfigureAwait(false);}
-            catch(OperationCanceledException)
+            int baseArgs=start.ArgumentList.Count;
+            async Task<bool> Export(bool copy)
             {
-                try{if(!process.HasExited)process.Kill(true);}catch(InvalidOperationException){}
-                await process.WaitForExitAsync().ConfigureAwait(false);
-                throw;
+                token.ThrowIfCancellationRequested();
+                while(start.ArgumentList.Count>baseArgs)start.ArgumentList.RemoveAt(baseArgs);
+                if(copy)Args("-c:a","copy");
+                else Args("-c:a","aac","-b:a","192k");
+                File.Delete(result);
+                Args("-movflags","+faststart",result);
+                using var process=Process.Start(start)??throw new IOException("Cannot start FFmpeg.");
+                try{await process.WaitForExitAsync(token).ConfigureAwait(false);}
+                catch(OperationCanceledException)
+                {
+                    try{if(!process.HasExited)process.Kill(true);}catch(InvalidOperationException){}
+                    await process.WaitForExitAsync().ConfigureAwait(false);
+                    throw;
+                }
+                return process.ExitCode==0&&File.Exists(result)&&new FileInfo(result).Length>0;
             }
-            if(process.ExitCode!=0||!File.Exists(result)||new FileInfo(result).Length==0)
+            if(!await Export(settings.CopyAudio)&&(!settings.CopyAudio||!await Export(false)))
                 throw new IOException("FFmpeg export failed. Check the source tracks and codec support.");
             token.ThrowIfCancellationRequested();
             File.Move(result,destination);

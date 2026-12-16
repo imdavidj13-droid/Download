@@ -23,6 +23,9 @@ public sealed class DownloadHistory
         Directory.CreateDirectory(Path.GetDirectoryName(Location)!);
         var connection=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Location,Pooling=false,DefaultTimeout=5}.ToString());
         connection.Open();
+        using var secure=connection.CreateCommand();
+        secure.CommandText="PRAGMA secure_delete=ON";
+        secure.ExecuteNonQuery();
         return connection;
     }
     static void Execute(SqliteConnection c,SqliteTransaction t,string sql)
@@ -40,7 +43,7 @@ public sealed class DownloadHistory
             Execute(c,t,"CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL, payload TEXT NOT NULL)");
             if(File.Exists(LegacyLocation))
             {
-                var old=JsonSerializer.Deserialize<HistoryDocument>(File.ReadAllText(LegacyLocation));
+                var old=JsonSerializer.Deserialize<HistoryDocument>(LocalSecrets.Open(File.ReadAllText(LegacyLocation)));
                 if(old is null||old.Version!=1||old.Items is null)throw new FormatException("Unsupported legacy history.");
                 Validate(old.Items);
                 Write(c,t,old.Items);
@@ -49,6 +52,15 @@ public sealed class DownloadHistory
         }
         else if(v!=1)throw new FormatException("Unsupported database version.");
         t.Commit();
+        if(OperatingSystem.IsWindows()&&File.Exists(LegacyLocation))
+        {
+            var raw=File.ReadAllText(LegacyLocation);
+            if(!raw.StartsWith("dpapi:"))
+            {
+                File.WriteAllText(LegacyLocation+".tmp",LocalSecrets.Seal(raw));
+                File.Move(LegacyLocation+".tmp",LegacyLocation,true);
+            }
+        }
         initialized=true;
     }
     static void Write(SqliteConnection c,SqliteTransaction t,List<DownloadItem> items)
@@ -72,14 +84,23 @@ public sealed class DownloadHistory
             using var c=Open();Initialize(c);
             using var cmd=c.CreateCommand();cmd.CommandText="SELECT id,payload FROM downloads ORDER BY position";
             using var reader=cmd.ExecuteReader();
+            bool migrate=false;
             var list=new List<DownloadItem>();
             while(reader.Read())
             {
+                migrate|=OperatingSystem.IsWindows()&&!reader.GetString(1).StartsWith("dpapi:");
                 var item=JsonSerializer.Deserialize<DownloadItem>(LocalSecrets.Open(reader.GetString(1)))??throw new FormatException("Empty record.");
                 if(item.Id.ToString("D")!=reader.GetString(0))throw new FormatException("Record identity mismatch.");
                 list.Add(item);
             }
-            Validate(list);return list;
+            Validate(list);
+            reader.Close();
+            if(migrate)
+            {
+                using var transaction=c.BeginTransaction();
+                Write(c,transaction,list);transaction.Commit();
+            }
+            return list;
         }
         catch(Exception)
         {

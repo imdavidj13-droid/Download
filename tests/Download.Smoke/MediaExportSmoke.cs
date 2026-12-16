@@ -91,7 +91,7 @@ static class MediaExportSmoke
                     catch(OperationCanceledException) when(pause.IsCancellationRequested){}
                     first=path.EndsWith("mpd")?"init-stream0.m4s":"example0.ts";
                 }
-                await MediaTransfer.Run(source,Path.Combine(folder,name),selection,settings,reports.Add,token,job);
+                await MediaTransfer.Run(source,Path.Combine(folder,name),selection,settings with{CopyAudio=!audio},reports.Add,token,job);
                 if(first!=null&&requests[first]!=1)throw new Exception("Completed segment downloaded twice.");
                 if(first!=null)Console.WriteLine("Verified recovery for "+path);
                 var streams=await Tool(probe,"-v error -show_entries stream=codec_type -of csv=p=0 "+name);
