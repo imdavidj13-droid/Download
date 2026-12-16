@@ -16,6 +16,7 @@ public sealed partial class MainWindow
         var proxy=new CheckBox{Content="Use Windows system proxy",IsChecked=original.UseSystemProxy};
         NumberBox Number(string label,int value,int min,int max)=>new(){Header=label,Value=value,Minimum=min,Maximum=max,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Compact};
         var active=Number("Maximum simultaneous downloads",original.MaxActive,1,16);
+        var connections=Number("Connections per file",original.ConnectionsPerFile,1,32);
         var timeout=Number("Idle timeout (seconds)",original.IdleTimeoutSeconds,5,600);
         var retries=Number("Automatic retries",original.RetryCount,0,10);
         var speed=Number("Speed limit per download (KiB/s; 0 = unlimited)",original.SpeedLimitKiB,0,1000000);
@@ -31,8 +32,8 @@ public sealed partial class MainWindow
         }
         TextBlock Info(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap,Foreground=B("mutedText")};
         Page("General",auto,Info("Startup, system tray and language preferences will be enabled when their services are implemented."));
-        Page("Downloads",folder,category,resume,Info("Existing files are never overwritten. Partial files are kept for in-session resume; restart recovery is not yet implemented."));
-        Page("Connection",active,timeout,retries,speed,proxy,Info("Per-file segmented connections and custom proxies are not available in this checkpoint."));
+        Page("Downloads",folder,category,resume,Info("Existing files are never overwritten. Verified partial files can be recovered after reopening Lumen."));
+        Page("Connection",active,connections,timeout,retries,speed,proxy,Info("Parallel transfers require a file of at least 8 MiB and verified byte ranges. With a bandwidth cap, Lumen uses one connection. Custom proxies are planned."));
         Page("Browser integration",Info("Planned: per-browser controls, interception, extension filters and website exclusions. Not connected yet."));
         Page("Video and audio",Info("Planned: resolution, formats, audio extraction, popup placement and site exclusions. Not connected yet."));
         Page("Categories",Info("Automatic routing uses built-in file extension categories. Custom categories and paths are planned."));
@@ -40,7 +41,7 @@ public sealed partial class MainWindow
         Page("Notifications",Info("Planned: completion and error alerts, sounds and individual progress windows."));
         Page("Appearance",sidebar,inspector,card,themeButton);
         Page("Privacy and security",Info("HTTP(S) only, normal TLS validation, no automatic execution, no stored browser cookies. History retention and permission management are planned."));
-        var reset=Action("Reset settings to defaults",()=>{var d=new DownloadSettings();folder.Text=d.Destination;auto.IsChecked=d.StartImmediately;category.IsChecked=d.RouteCategories;resume.IsChecked=d.ResumePartial;proxy.IsChecked=d.UseSystemProxy;active.Value=d.MaxActive;timeout.Value=d.IdleTimeoutSeconds;retries.Value=d.RetryCount;speed.Value=d.SpeedLimitKiB;sidebar.IsChecked=d.ShowSidebar;inspector.IsChecked=d.ShowInspector;card.IsChecked=d.Cards;});
+        var reset=Action("Reset settings to defaults",()=>{var d=new DownloadSettings();folder.Text=d.Destination;auto.IsChecked=d.StartImmediately;category.IsChecked=d.RouteCategories;resume.IsChecked=d.ResumePartial;proxy.IsChecked=d.UseSystemProxy;active.Value=d.MaxActive;connections.Value=d.ConnectionsPerFile;timeout.Value=d.IdleTimeoutSeconds;retries.Value=d.RetryCount;speed.Value=d.SpeedLimitKiB;sidebar.IsChecked=d.ShowSidebar;inspector.IsChecked=d.ShowInspector;card.IsChecked=d.Cards;});
         Page("Advanced",reset,Info("Settings are stored in "+preferences.Location),Info("Diagnostics and settings backup/import/export are planned."));
         Page("Updates",Info("Development preview. Updates and installation are not connected."));
         var grid=new Grid{Width=620,Height=420,ColumnSpacing=10};grid.ColumnDefinitions.Add(new(){Width=new GridLength(185)});grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
@@ -56,7 +57,7 @@ public sealed partial class MainWindow
             try
             {
                 int Read(NumberBox n)=>double.IsFinite(n.Value)&&n.Value==Math.Truncate(n.Value)?checked((int)n.Value):throw new FormatException("Enter whole numbers within the displayed ranges.");
-                preferences.Save(original with{Destination=folder.Text.Trim(),StartImmediately=auto.IsChecked==true,RouteCategories=category.IsChecked==true,ResumePartial=resume.IsChecked==true,UseSystemProxy=proxy.IsChecked==true,MaxActive=Read(active),IdleTimeoutSeconds=Read(timeout),RetryCount=Read(retries),SpeedLimitKiB=Read(speed),ShowSidebar=sidebar.IsChecked==true,ShowInspector=inspector.IsChecked==true,Cards=card.IsChecked==true});
+                preferences.Save(original with{Destination=folder.Text.Trim(),StartImmediately=auto.IsChecked==true,RouteCategories=category.IsChecked==true,ResumePartial=resume.IsChecked==true,UseSystemProxy=proxy.IsChecked==true,MaxActive=Read(active),ConnectionsPerFile=Read(connections),IdleTimeoutSeconds=Read(timeout),RetryCount=Read(retries),SpeedLimitKiB=Read(speed),ShowSidebar=sidebar.IsChecked==true,ShowInspector=inspector.IsChecked==true,Cards=card.IsChecked==true});
             }
             catch(Exception ex){e.Cancel=true;var p=pages["Downloads"];p.Children.Add(Info("Settings not saved: "+ex.Message));list.SelectedItem="Downloads";}
         };
