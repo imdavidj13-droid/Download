@@ -13,8 +13,10 @@ static class MediaSmoke
             #EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS="avc1,mp4a",RESOLUTION=1280x720,AUDIO="a"
             high.m3u8
             """);
-        if(master.Length!=2||master[0].Height!=720||master[0].Audio?.Source!=new Uri(url,"en.m3u8"))
+        if(master.Length!=2||master[0].Height!=720||!master[0].ExpectedAudio||master[0].Audio?.Source!=new Uri(url,"en.m3u8"))
             throw new Exception("HLS variant selection failed.");
+        var muxed=MediaManifest.Parse(url,"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,CODECS=\"avc1,mp4a.40.2\",RESOLUTION=640x360\nvideo.m3u8").Single();
+        if(!muxed.ExpectedAudio||muxed.Audio!=null)throw new Exception("Muxed audio expectation lost.");
         var media=MediaManifest.Parse(url,"""
             #EXTM3U
             #EXT-X-MAP:URI="init.mp4"
