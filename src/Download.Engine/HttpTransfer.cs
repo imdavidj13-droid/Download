@@ -5,7 +5,7 @@ using System.Net.Http.Headers;
 using Download.Core;
 namespace Download.Engine;
 
-public sealed record TransferProgress(long Received,long? Total,double BytesPerSecond);
+public sealed record TransferProgress(long Received,long? Total,double BytesPerSecond,int? Percent=null,string? Stage=null);
 public sealed class HttpTransfer
 {
     readonly Uri uri;

@@ -1,8 +1,10 @@
 namespace Download.Core;
+public sealed record MediaSelection(int Index,int Height,long Rate,bool AudioOnly);
 public enum DownloadPriority { Low, Normal, High }
 public enum TransferState { Downloading, Paused, Completed, Queued, Stopped, Failed }
 public sealed record DownloadItem(string Name, string Category, string Size, int Progress, string Speed, string Remaining, TransferState State, string Source)
 {
+    public MediaSelection? Media {get;init;}
     public Guid Id {get;init;} = Guid.NewGuid();
     public DownloadPriority Priority {get;init;} = DownloadPriority.Normal;
     public DateTimeOffset AddedAt {get;init;} = DateTimeOffset.UtcNow;

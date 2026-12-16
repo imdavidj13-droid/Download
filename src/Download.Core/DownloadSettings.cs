@@ -4,6 +4,8 @@ public sealed record DownloadSettings
 {
     public int SchemaVersion {get;init;} = 1;
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    public string FfmpegPath {get;init;} = "";
+    public int PreferredHeight {get;init;} = 0;
     public bool BrowserIntegration {get;init;} = true;
     public bool StartWithWindows {get;init;} = false;
     public bool StartMinimized {get;init;} = true;
@@ -25,6 +27,10 @@ public sealed record DownloadSettings
     public bool Cards {get;init;} = false;
     public DownloadSettings Validate()
     {
+        if(PreferredHeight is <0 or >8640 || FfmpegPath is null ||
+           (FfmpegPath.Length>0 && (!Path.IsPathFullyQualified(FfmpegPath) || FfmpegPath.StartsWith(@"\\") ||
+            !Path.GetFileName(FfmpegPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))))
+            throw new FormatException("Choose a local absolute path to ffmpeg.exe or leave it blank.");
         if(SchemaVersion!=1 || string.IsNullOrWhiteSpace(Destination) || !Path.IsPathFullyQualified(Destination) ||
            MaxActive is <1 or >16 || ConnectionsPerFile is <1 or >32 || IdleTimeoutSeconds is <5 or >600 || RetryCount is <0 or >10 || SpeedLimitKiB is <0 or >1000000)
             throw new FormatException("Invalid settings. Use an absolute folder path and values within the displayed ranges.");

@@ -8,9 +8,9 @@ async function read(tab){const k=key(tab);return (await chrome.storage.session.g
 async function put(tab,value){await chrome.storage.session.set({[key(tab)]:value});}
 async function options(){return chrome.storage.local.get({videoButton:true,networkDetection:true,excludedHosts:[]});}
 function excluded(url,hosts){const u=safeUrl(url);return !u||hosts.some(h=>u.hostname===h||u.hostname.endsWith("."+h));}
-async function send(action,url){
+async function send(action,url,stream=false){
   if(action==="download"&&!safeUrl(url))return {ok:false,message:"No supported direct HTTP(S) URL."};
-  try{return await chrome.runtime.sendNativeMessage(HOST,{version:1,action,...(url?{url}:{})});}
+  try{return await chrome.runtime.sendNativeMessage(HOST,{version:1,action,...(url?{url}:{}),...(stream?{stream:true}:{})});}
   catch{return {ok:false,message:"Open Lumen and register the native host first."};}
 }
 chrome.runtime.onInstalled.addListener(()=>chrome.contextMenus.removeAll(()=>chrome.contextMenus.create({id:"lumen-download",title:"Download with Lumen",contexts:["link","video","audio"]})));
@@ -74,9 +74,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       if(!settings.videoButton||excluded(sender.url,settings.excludedHosts))return {ok:false,message:"Video detection disabled on this site."};
       if(message.network===true){
         const list=await ordered(()=>candidates(sender));
-        if(!list.some(x=>x.url===message.url&&x.kind==="direct"))return {ok:false,message:"Source expired or requires stream processing."};
-      }else if(!classify(message.url,[],"media")||classify(message.url,[],"media").kind!=="direct")return {ok:false,message:"Unsupported direct video source."};
-      return send("download",message.url);
+        const source=list.find(x=>x.url===message.url);
+        if(!source)return {ok:false,message:"Source expired."};
+        return send("download",message.url,source.kind!=="direct");
+      }
+      const source=classify(message.url,[],"media");
+      if(!source)return {ok:false,message:"Unsupported video source."};
+      return send("download",message.url,source.kind!=="direct");
     })().then(reply,()=>reply({ok:false,message:"Could not contact Lumen."}));return true;
   }
   return false;

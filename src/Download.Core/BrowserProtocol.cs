@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 namespace Download.Core;
-public sealed record BrowserRequest(int Version,string Action,string? Url=null);
+public sealed record BrowserRequest(int Version,string Action,string? Url=null,bool Stream=false);
 public sealed record BrowserReply(bool Ok,string Message);
 public static class BrowserProtocol
 {

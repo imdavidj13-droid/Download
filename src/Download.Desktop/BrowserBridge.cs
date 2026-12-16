@@ -52,12 +52,12 @@ public sealed partial class MainWindow
         if(request.Action=="ping")return new(true,"Connected to Lumen.");
         if(browserPrompt)return new(false,"Another browser request is awaiting confirmation.");
         browserPrompt=true;
-        _=ConfirmBrowserDownload(request.Url!);
+        _=ConfirmBrowserDownload(request.Url!,request.Stream);
         return new(true,"Request sent. Confirm the download in Lumen.");
     }
-    async Task ConfirmBrowserDownload(string url)
+    async Task ConfirmBrowserDownload(string url,bool stream)
     {
-        try{ShowMain();await AddUrl(url);}
+        try{ShowMain();await AddUrl(url,stream);}
         catch{/* An existing modal dialog may prevent opening; no transfer is started. */}
         finally{browserPrompt=false;}
     }

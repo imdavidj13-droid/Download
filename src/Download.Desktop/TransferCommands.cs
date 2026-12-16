@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         // Prefix all remote names to avoid reserved Windows device names.
         return "download-"+(string.IsNullOrWhiteSpace(name)?"file":name);
     }
-    async Task AddUrl(string? browserUrl=null)
+    async Task AddUrl(string? browserUrl=null,bool stream=false)
     {
         var input=new TextBox{PlaceholderText="https://example.com/file.zip",Text=browserUrl??""};
         var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title=browserUrl is null?"Add download":"Confirm browser download",Content=input,PrimaryButtonText="Add",CloseButtonText="Cancel"};
@@ -65,12 +65,30 @@ public sealed partial class MainWindow
         {await Notice("Invalid URL","Enter an HTTP or HTTPS URL without embedded credentials.");return;}
         try
         {
-            var p=preferences.Current;var name=SafeName(uri);var category=Category(name);
+            var p=preferences.Current;
+            var name=SafeName(uri);
+            MediaSelection? media=null;
+            if((stream&&input.Text.Trim()==browserUrl)||Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd")
+            {
+                var choices=await MediaManifest.Read(uri,p,browserLifetime?.Token??CancellationToken.None);
+                if(closing)return;
+                int preferred=p.PreferredHeight==0?0:Array.FindIndex(choices,x=>x.Height<=p.PreferredHeight);
+                var quality=new ComboBox{Header="Video quality",ItemsSource=choices.Select(x=>x.Label).ToArray(),SelectedIndex=preferred<0?choices.Length-1:preferred};
+                var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=0};
+                var panel=new StackPanel{Spacing=12};
+                panel.Children.Add(quality);panel.Children.Add(output);
+                var picker=new ContentDialog{XamlRoot=root.XamlRoot,Title="Download stream",Content=panel,PrimaryButtonText="Add",CloseButtonText="Cancel"};
+                if(await picker.ShowAsync()!=ContentDialogResult.Primary)return;
+                var choice=choices[quality.SelectedIndex];
+                media=new(quality.SelectedIndex,choice.Height,choice.Rate,output.SelectedIndex==1);
+                name=Path.ChangeExtension(name,media.AudioOnly?".m4a":".mp4");
+            }
+            var category=Category(name);
             var folder=p.RouteCategories?Path.Combine(p.Destination,category):p.Destination;
             var destination=Path.Combine(folder,name);
             for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
                 destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
-            selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Destination=destination,StartRequested=p.StartImmediately};
+            selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Media=media,Destination=destination,StartRequested=p.StartImmediately};
             transfers.Add(selected.Id,new HttpTransfer(uri,destination,selected.Id));items.Add(selected);filter="All downloads";
             if(!SaveHistory()){transfers.Remove(selected.Id);var removedId=selected.Id;items.Remove(selected);selected=null;SaveHistory();RefreshProgressWindow(removedId);Refresh();await Notice("Cannot save download","Local history is unavailable. The transfer was not started.");return;}Refresh();
             Pump();
@@ -114,11 +132,15 @@ public sealed partial class MainWindow
         if(settings.ShowProgressOnStart&&!hidden)ShowProgress(id);
         try
         {
-            await transfer.RunAsync(settings,p=>DispatcherQueue.TryEnqueue(()=>
+            void Report(TransferProgress p)=>DispatcherQueue.TryEnqueue(()=>
             {
                 if(closing||!running.TryGetValue(id,out var active)||active!=cts)return;
-                Update(id,i=>i with{Bytes=p.Total??p.Received,Size=p.Total.HasValue?FormatBytes(p.Total.Value):FormatBytes(p.Received)+" +",Progress=p.Total is >0?(int)Math.Clamp(100.0*p.Received/p.Total.Value,0,99):0,Speed=FormatBytes((long)p.BytesPerSecond)+"/s",Remaining=p.Total.HasValue&&p.BytesPerSecond>0?TimeSpan.FromSeconds(Math.Min(864000,Math.Max(0,(p.Total.Value-p.Received)/p.BytesPerSecond))).ToString(@"hh\:mm\:ss"):"—"},false);
-            }),cts.Token);
+                Update(id,i=>i with{Bytes=p.Total??p.Received,Size=p.Total.HasValue?FormatBytes(p.Total.Value):FormatBytes(p.Received)+" +",Progress=p.Percent??(p.Total is >0?(int)Math.Clamp(100.0*p.Received/p.Total.Value,0,99):0),Speed=FormatBytes((long)p.BytesPerSecond)+"/s",Remaining=p.Stage??(p.Total.HasValue&&p.BytesPerSecond>0?TimeSpan.FromSeconds(Math.Min(864000,Math.Max(0,(p.Total.Value-p.Received)/p.BytesPerSecond))).ToString(@"hh\:mm\:ss"):"—")},false);
+            });
+            var item=items.First(i=>i.Id==id);
+            if(item.Media is {} media)
+                await Task.Run(()=>MediaTransfer.Run(new Uri(item.Source),transfer.Destination,media,settings,Report,cts.Token));
+            else await transfer.RunAsync(settings,Report,cts.Token);
             Update(id,i=>i with{State=TransferState.Completed,StartRequested=false,Progress=100,Speed="—",Remaining="—",Bytes=new FileInfo(transfer.Destination).Length,Size=FormatBytes(new FileInfo(transfer.Destination).Length)});
             NotifyTransfer(id,false);
         }

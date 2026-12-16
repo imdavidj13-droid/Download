@@ -13,7 +13,7 @@
     const u=LumenMedia.safeUrl(v.currentSrc||v.src||"");
     if(!u)return null;
     const kind=LumenMedia.classify(u.href,[],"media");
-    return kind?.kind==="direct"?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format),network:false}:null;
+    return kind?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format),network:false}:null;
   }
   function excludedHere(){return excluded.some(h=>location.hostname===h||location.hostname.endsWith("."+h));}
   function closeMenu(){menu?.remove();menu=null;}
@@ -47,9 +47,9 @@
     for(const item of list){
       const control=document.createElement("button");control.type="button";
       control.textContent=item.format+" · "+item.name+(item.network?" (page source)":"");
-      if(item.kind!=="direct"){control.disabled=true;control.title="Stream processing is not implemented yet.";control.textContent+=" · stream detected";}
-      else control.addEventListener("click",async e=>{
-        if(!e.isTrusted||protectedVideo(video)||!sources(video).some(x=>x.url===item.url&&x.kind==="direct"))return;
+      if(item.kind!=="direct")control.textContent+=" · choose quality in Lumen";
+      control.addEventListener("click",async e=>{
+        if(!e.isTrusted||protectedVideo(video)||!sources(video).some(x=>x.url===item.url&&x.kind===item.kind))return;
         control.disabled=true;
         try{const result=await chrome.runtime.sendMessage({action:"download",url:item.url,network:item.network});hint.textContent=result?.message||"No response.";}catch{hint.textContent="Lumen unavailable.";}
         finally{control.disabled=false;}
