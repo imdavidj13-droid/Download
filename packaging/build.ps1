@@ -48,7 +48,7 @@ foreach($pass in 1,2){
 }
 Invoke-Setup "$target/unins000.exe" ''
 if((Test-Path "$target/Download.exe") -or (Test-Path $key) -or !(Test-Path "$profileDir/upgrade-check")){throw 'Uninstall verification failed'}
-Get-ChildItem $dist -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content "$dist/SHA256SUMS.txt" -Encoding ascii
+Get-Item "$dist/LumenSetup.exe","$dist/Lumen-Windows-x64.7z" | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content "$dist/SHA256SUMS.txt" -Encoding ascii
 @"
 Lumen $version — Windows x64 development preview
 Commit $env:GITHUB_SHA

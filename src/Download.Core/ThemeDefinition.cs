@@ -5,6 +5,8 @@ namespace Download.Core;
 
 public sealed record ThemeDefinition(string Id, string Name, string Base, IReadOnlyDictionary<string, string> Palette, string Density, int CornerRadius, int FontSize, bool SidebarVisible, bool InspectorVisible, string DefaultView)
 {
+    public string Typeface {get;init;}="Segoe UI";
+    public int Spacing {get;init;}=8;
     public static ThemeDefinition Read(string json, ThemeDefinition? inherited = null)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 10 });
@@ -32,10 +34,15 @@ public sealed record ThemeDefinition(string Id, string Name, string Base, IReadO
         if (tokens.Any(t => !palette.ContainsKey(t))) throw new FormatException("Missing palette tokens.");
         var density = inherited?.Density ?? "compact";
         var radius = inherited?.CornerRadius ?? 6;
+        var typeface=inherited?.Typeface??"Segoe UI";
+        int spacing=inherited?.Spacing??8;
         var font = inherited?.FontSize ?? 14;
         if (root.TryGetProperty("metrics", out var m))
         {
-            CheckKeys(m, "density","cornerRadius","fontSize");
+            CheckKeys(m, "density","cornerRadius","fontSize","fontFamily","spacing");
+            if(m.TryGetProperty("fontFamily",out var family))typeface=family.GetString()??"";
+            if(m.TryGetProperty("spacing",out var gap))spacing=gap.GetInt32();
+            if(spacing is <2 or >20||!Regex.IsMatch(typeface,@"\A[\p{L}\p{N} -]{1,64}\z"))throw new FormatException("Invalid font or spacing.");
             if(m.TryGetProperty("density", out var d)) density = d.GetString() ?? "";
             if(m.TryGetProperty("cornerRadius", out var r)) radius = r.GetInt32();
             if(m.TryGetProperty("fontSize", out var f)) font = f.GetInt32();
@@ -52,7 +59,7 @@ public sealed record ThemeDefinition(string Id, string Name, string Base, IReadO
             if(s.TryGetProperty("defaultView", out var v)) view = v.GetString() ?? "";
         }
         if (view is not ("table" or "cards")) throw new FormatException("Invalid view.");
-        return new(id, name, basis, palette, density, radius, font, sidebar, inspector, view);
+        return new(id, name, basis, palette, density, radius, font, sidebar, inspector, view){Typeface=typeface,Spacing=spacing};
     }
     static void CheckKeys(JsonElement obj, params string[] allowed)
     {

@@ -38,8 +38,14 @@ public sealed partial class MainWindow
             panel.Children.Add(T(name,"text",20));foreach(var el in elements)panel.Children.Add(el);pages[name]=panel;return panel;
         }
         TextBlock Info(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap,Foreground=B("mutedText")};
+        var routes=new TextBox{Header="One category per line",AcceptsReturn=true,Text=original.CategoryRules,PlaceholderText=@"Books | epub,pdf | C:\Books"};
+        var windows=new TextBox{Header="Daily queues · local 24-hour time",AcceptsReturn=true,Text=original.QueueRules,PlaceholderText="Overnight | 23:00 | 07:00 | 2"};
+        var sounds=new CheckBox{Content="Play Windows notification sound",IsChecked=original.Sound};
+        var duplicates=new CheckBox{Content="Skip duplicate sources with matching output",IsChecked=original.SkipDuplicates};
+        var recover=new CheckBox{Content="Resume interrupted jobs after a crash",IsChecked=original.AutoRecover};
+        var retention=Number("Keep completed history (days, 0 = forever)",original.RetentionDays,0,3650);
         Page("General",startup,minimized,trayClose,auto,Info("Windows startup is opt-in. Exit Lumen from the tray to pause active transfers and close the process."));
-        Page("Downloads",folder,category,resume,Info("Existing files are never overwritten. Verified partial files can be recovered after reopening Lumen."));
+        Page("Downloads",folder,category,resume,recover,duplicates,Info("Existing files are never overwritten. Verified partial files can be recovered after reopening Lumen."));
         var globalSpeed=Number("Global bandwidth (KiB/s, 0 = unlimited)",original.GlobalKiB,0,1000000);
         var sites=new TextBox{Header="Website limits · one host=connections per line",AcceptsReturn=true,Text=string.Join("\n",original.SiteLimits.Select(x=>$"{x.Key}={x.Value}"))};
         var proxyAddress=new TextBox{Header="Override proxy URL (HTTP, HTTPS or SOCKS5)",Text=original.ProxyUrl};
@@ -51,20 +57,27 @@ public sealed partial class MainWindow
         Page("Video and audio",ffmpeg,height,audioOnly,copyAudio,Info("Lumen downloads clear on-demand streams locally. Choose MP4 video or M4A audio when adding a stream. Completed parts are checked on resume."));
         Page("Browser integration",browser,Info(BrowserStatus()),Info("Enable browser download interception, video detection and exclusions in each installed extension. Browser requests require desktop confirmation."));
 
-        Page("Categories",Info("Automatic routing uses built-in file extension categories. Custom categories and paths are planned."));
-        Page("Queues and scheduler",Info("The concurrency limit applies to active HTTP downloads. Use Scheduler to set a queued download’s priority and earliest start time. Schedules run while Lumen is open."));
-        Page("Notifications",complete,errors,progress,Info("Windows notification settings may suppress tray alerts. Custom sounds are planned."));
+        Page("Categories",routes,Info("Name | extensions | absolute folder. Custom routes override the default folder."));
+        Page("Queues and scheduler",windows,Info("Name | start | end | slots. Equal times allow starts all day. Existing transfers finish after the window closes. Assign downloads using Scheduler. Removing a queue holds its jobs until reassigned."));
+        Page("Notifications",complete,errors,progress,sounds);
         Page("Appearance",sidebar,inspector,card,themeButton);
-        Page("Privacy and security",Info("HTTP(S) only, normal TLS validation, no automatic execution, no stored browser cookies. History retention and permission management are planned."));
-        var reset=Action("Reset settings to defaults",()=>{var d=new DownloadSettings();globalSpeed.Value=0;sites.Text="";proxyAddress.Text="";audioOnly.IsChecked=false;copyAudio.IsChecked=true;ffmpeg.Text="";height.Value=0;browser.IsChecked=d.BrowserIntegration;startup.IsChecked=d.StartWithWindows;minimized.IsChecked=d.StartMinimized;trayClose.IsChecked=d.CloseToTray;complete.IsChecked=d.NotifyCompleted;errors.IsChecked=d.NotifyErrors;progress.IsChecked=d.ShowProgressOnStart;folder.Text=d.Destination;auto.IsChecked=d.StartImmediately;category.IsChecked=d.RouteCategories;resume.IsChecked=d.ResumePartial;proxy.IsChecked=d.UseSystemProxy;active.Value=d.MaxActive;connections.Value=d.ConnectionsPerFile;timeout.Value=d.IdleTimeoutSeconds;retries.Value=d.RetryCount;speed.Value=d.SpeedLimitKiB;sidebar.IsChecked=d.ShowSidebar;inspector.IsChecked=d.ShowInspector;card.IsChecked=d.Cards;});
-        Page("Advanced",reset,Info("Settings are stored in "+preferences.Location),Info("Diagnostics and settings backup/import/export are planned."));
-        Page("Updates",Info("Development preview. Updates and installation are not connected."));
+        Page("Privacy and security",retention,Info("Windows protects history for this account. Expired completed records are removed on startup. Files are retained. Browser credentials are never forwarded."));
+        var reset=Action("Reset settings to defaults",()=>{var d=new DownloadSettings();routes.Text="";windows.Text="";retention.Value=0;duplicates.IsChecked=false;sounds.IsChecked=true;recover.IsChecked=true;globalSpeed.Value=0;sites.Text="";proxyAddress.Text="";audioOnly.IsChecked=false;copyAudio.IsChecked=true;ffmpeg.Text="";height.Value=0;browser.IsChecked=d.BrowserIntegration;startup.IsChecked=d.StartWithWindows;minimized.IsChecked=d.StartMinimized;trayClose.IsChecked=d.CloseToTray;complete.IsChecked=d.NotifyCompleted;errors.IsChecked=d.NotifyErrors;progress.IsChecked=d.ShowProgressOnStart;folder.Text=d.Destination;auto.IsChecked=d.StartImmediately;category.IsChecked=d.RouteCategories;resume.IsChecked=d.ResumePartial;proxy.IsChecked=d.UseSystemProxy;active.Value=d.MaxActive;connections.Value=d.ConnectionsPerFile;timeout.Value=d.IdleTimeoutSeconds;retries.Value=d.RetryCount;speed.Value=d.SpeedLimitKiB;sidebar.IsChecked=d.ShowSidebar;inspector.IsChecked=d.ShowInspector;card.IsChecked=d.Cards;});
+        var backup=Action("Export saved settings",()=>{});
+        var restore=Action("Import settings",()=>{});
+        var updates=Action("Check GitHub Releases",()=>{});
+        Page("Advanced",backup,restore,reset,Info($"Diagnostics · Lumen {BuildVersion} · {running.Count} running · {items.Count} records · FFmpeg {(File.Exists(original.FfmpegPath==""?Path.Combine(AppContext.BaseDirectory,"ffmpeg.exe"):original.FfmpegPath)?"found":"missing")}"),Info(historyError??history.Warning??"Local history available"),Info(preferences.Location));
+        Page("Updates",Info("Installed version "+BuildVersion+". Manual checks include previews. Lumen never automatically runs updates."),updates);
         var grid=new Grid{Width=620,Height=420,ColumnSpacing=10};grid.ColumnDefinitions.Add(new(){Width=new GridLength(185)});grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         var list=new ListView{ItemsSource=pages.Keys.ToArray(),SelectedIndex=0};
         var body=new ScrollViewer{Content=pages["General"],VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is string s)body.Content=pages[s];};
         grid.Children.Add(list);Grid.SetColumn(body,1);grid.Children.Add(body);
         var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Settings",Content=grid,PrimaryButtonText="Apply",CloseButtonText="Cancel"};
+        Func<Task>? tool=null;
+        backup.Click+=(_,_)=>{tool=()=>ExportJson("Lumen-settings",SettingsStore.Serialize(preferences.Current));dialog.Hide();};
+        restore.Click+=(_,_)=>{tool=RestoreSettings;dialog.Hide();};
+        updates.Click+=(_,_)=>{tool=CheckReleases;dialog.Hide();};
         bool openTheme=false;
         themeButton.Click+=(_,_)=>{openTheme=true;dialog.Hide();};
         dialog.PrimaryButtonClick+=(_,e)=>
@@ -74,13 +87,14 @@ public sealed partial class MainWindow
                 int Read(NumberBox n)=>double.IsFinite(n.Value)&&n.Value==Math.Truncate(n.Value)?checked((int)n.Value):throw new FormatException("Enter whole numbers within the displayed ranges.");
                 var limits=sites.Text.Split(new[]{'\r','\n'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
                     .Select(x=>x.Split('=',2,StringSplitOptions.TrimEntries)).ToDictionary(x=>x[0].ToLowerInvariant(),x=>x.Length==2&&int.TryParse(x[1],out var n)?n:0);
-                var next=(original with{SiteLimits=limits,ProxyUrl=proxyAddress.Text.Trim(),AudioDefault=audioOnly.IsChecked==true,CopyAudio=copyAudio.IsChecked==true,GlobalKiB=Read(globalSpeed),FfmpegPath=ffmpeg.Text.Trim(),PreferredHeight=Read(height),BrowserIntegration=browser.IsChecked==true,StartWithWindows=startup.IsChecked==true,StartMinimized=minimized.IsChecked==true,CloseToTray=trayClose.IsChecked==true,NotifyCompleted=complete.IsChecked==true,NotifyErrors=errors.IsChecked==true,ShowProgressOnStart=progress.IsChecked==true,Destination=folder.Text.Trim(),StartImmediately=auto.IsChecked==true,RouteCategories=category.IsChecked==true,ResumePartial=resume.IsChecked==true,UseSystemProxy=proxy.IsChecked==true,MaxActive=Read(active),ConnectionsPerFile=Read(connections),IdleTimeoutSeconds=Read(timeout),RetryCount=Read(retries),SpeedLimitKiB=Read(speed),ShowSidebar=sidebar.IsChecked==true,ShowInspector=inspector.IsChecked==true,Cards=card.IsChecked==true}).Validate();
+                var next=(original with{CategoryRules=routes.Text,QueueRules=windows.Text,RetentionDays=Read(retention),SkipDuplicates=duplicates.IsChecked==true,AutoRecover=recover.IsChecked==true,Sound=sounds.IsChecked==true,SiteLimits=limits,ProxyUrl=proxyAddress.Text.Trim(),AudioDefault=audioOnly.IsChecked==true,CopyAudio=copyAudio.IsChecked==true,GlobalKiB=Read(globalSpeed),FfmpegPath=ffmpeg.Text.Trim(),PreferredHeight=Read(height),BrowserIntegration=browser.IsChecked==true,StartWithWindows=startup.IsChecked==true,StartMinimized=minimized.IsChecked==true,CloseToTray=trayClose.IsChecked==true,NotifyCompleted=complete.IsChecked==true,NotifyErrors=errors.IsChecked==true,ShowProgressOnStart=progress.IsChecked==true,Destination=folder.Text.Trim(),StartImmediately=auto.IsChecked==true,RouteCategories=category.IsChecked==true,ResumePartial=resume.IsChecked==true,UseSystemProxy=proxy.IsChecked==true,MaxActive=Read(active),ConnectionsPerFile=Read(connections),IdleTimeoutSeconds=Read(timeout),RetryCount=Read(retries),SpeedLimitKiB=Read(speed),ShowSidebar=sidebar.IsChecked==true,ShowInspector=inspector.IsChecked==true,Cards=card.IsChecked==true}).Validate();
                 if(next.StartWithWindows!=original.StartWithWindows)SetStartupRegistration(next.StartWithWindows);
                 try{preferences.Save(next);}catch{if(next.StartWithWindows!=original.StartWithWindows)SetStartupRegistration(original.StartWithWindows);throw;}
             }
             catch(Exception ex){e.Cancel=true;var p=pages["Downloads"];p.Children.Add(Info("Settings not saved: "+ex.Message));list.SelectedItem="Downloads";}
         };
         var result=await dialog.ShowAsync();
+        if(tool!=null){try{await tool();}catch(Exception e){await Notice("Settings",e.Message);}return;}
         if(openTheme){await Options();return;}
         if(result!=ContentDialogResult.Primary)return;
         showSidebar=preferences.Current.ShowSidebar;showInspector=preferences.Current.ShowInspector;cards=preferences.Current.Cards;BuildShell();

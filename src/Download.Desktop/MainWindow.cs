@@ -37,10 +37,10 @@ public sealed partial class MainWindow : Window
         InitializeQueueTimer();
     }
     SolidColorBrush B(string token) => theme.Brush(token);
-    TextBlock T(string text, string token="text", double? size=null) => new() { Text=text, Foreground=B(token), FontSize=size??theme.Current.FontSize, VerticalAlignment=VerticalAlignment.Center, TextTrimming=TextTrimming.CharacterEllipsis };
+    TextBlock T(string text, string token="text", double? size=null) => new() { Text=text, FontFamily=new FontFamily(theme.Current.Typeface), Foreground=B(token), FontSize=size??theme.Current.FontSize, VerticalAlignment=VerticalAlignment.Center, TextTrimming=TextTrimming.CharacterEllipsis };
     Button Action(string text, Action run, bool primary=false)
     {
-        var button = new Button { Content=text, Background=B(primary?"accent":"raised"), Foreground=B(primary?"onAccent":"text"), BorderBrush=B("border"), CornerRadius=new CornerRadius(theme.Current.CornerRadius), Padding=new Thickness(10,6,10,6), FontSize=theme.Current.FontSize };
+        var button = new Button { Content=text, FontFamily=new FontFamily(theme.Current.Typeface), Background=B(primary?"accent":"raised"), Foreground=B(primary?"onAccent":"text"), BorderBrush=B("border"), CornerRadius=new CornerRadius(theme.Current.CornerRadius), Padding=new Thickness(10,6,10,6), FontSize=theme.Current.FontSize };
         button.Click += (_,_)=>run();
         return button;
     }
@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
         root.RowDefinitions.Add(new(){Height=GridLength.Auto});
         root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         root.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        var top = new StackPanel { Spacing=8, Padding=new Thickness(12) };
+        var top = new StackPanel { Spacing=theme.Current.Spacing, Padding=new Thickness(12) };
         var toolbar = new CommandBar { Background=B("surface"), DefaultLabelPosition=CommandBarDefaultLabelPosition.Right };
         void Cmd(string label, Action action) { var b = new AppBarButton { Label=label, Foreground=B("text") }; b.Click+=(_,_)=>action(); toolbar.PrimaryCommands.Add(b); }
         Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; SaveHistory(); Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Progress",()=>{if(selected is not null)ShowProgress(selected.Id);}); Cmd("Exit",()=>_ = ExitGracefully()); Cmd("Scheduler",()=>_ = QueueSettings()); Cmd("Queues",()=>{SetFilter("Queued");_ = QueueSettings();});
@@ -67,7 +67,7 @@ public sealed partial class MainWindow : Window
         var switches=Horizontal();switches.Children.Add(Action("Navigation",()=>{showSidebar=!showSidebar;BuildShell();}));
         switches.Children.Add(Action("Details",()=>{showInspector=!showInspector;BuildShell();}));
         switches.Children.Add(Action(cards?"Table view":"Card view",()=>{cards=!cards;BuildShell();}));
-        switches.Children.Add(T("Development preview · HTTP(S) transfers","mutedText",12));top.Children.Add(switches);root.Children.Add(top);
+        switches.Children.Add(T("HTTP(S)  ·  HLS  ·  DASH","mutedText",12));top.Children.Add(switches);root.Children.Add(top);
         var workspace=new Grid { ColumnSpacing=8, Margin=new Thickness(12,0,12,8) };
         workspace.ColumnDefinitions.Add(new(){Width=new GridLength(showSidebar?180:0)});
         workspace.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
@@ -76,7 +76,7 @@ public sealed partial class MainWindow : Window
         if(showSidebar){var np=Panel(new ScrollViewer{Content=nav});workspace.Children.Add(np);}
         var center=new StackPanel{Spacing=8};
         var filters=Horizontal(5);
-        foreach(var name in new[]{"All downloads","Videos","Documents","Software","Music","Archives","Images"})
+        foreach(var name in new[]{"All downloads","Videos","Documents","Software","Music","Archives","Images","Other"}.Concat(items.Select(i=>i.Category)).Distinct())
         {var key=name;filters.Children.Add(Action(name=="All downloads"?"All":name,()=>SetFilter(key),filter==key));}
         center.Children.Add(new ScrollViewer{Content=filters,HorizontalScrollMode=ScrollMode.Enabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollMode=ScrollMode.Disabled});
         rows=new StackPanel{Spacing=cards?6:1};
@@ -100,7 +100,7 @@ public sealed partial class MainWindow : Window
     void Refresh()
     {
         nav.Children.Clear();
-        foreach(var name in new[]{"All downloads","Downloading","Paused","Completed","Queued","Stopped","Failed","Videos","Music","Documents","Software","Archives","Images"})
+        foreach(var name in new[]{"All downloads","Downloading","Paused","Completed","Queued","Stopped","Failed","Videos","Music","Documents","Software","Archives","Images","Other"}.Concat(items.Select(i=>i.Category)).Distinct())
         {
             var key=name;var count=items.Count(i=>key=="All downloads"||i.Category==key||i.State.ToString()==key);
             var b=Action($"{name}   {count}",()=>SetFilter(key),filter==key);b.HorizontalAlignment=HorizontalAlignment.Stretch;nav.Children.Add(b);
@@ -133,11 +133,15 @@ public sealed partial class MainWindow : Window
         {
             details.Children.Add(new TextBlock{Text=s.Name,TextWrapping=TextWrapping.Wrap,FontSize=16,Foreground=B("text")});
             details.Children.Add(Progress(s));
-            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":Uri.TryCreate(s.Source,UriKind.Absolute,out var address)?address.Host:"Unavailable")})
+            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Queue",s.QueueName),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":Uri.TryCreate(s.Source,UriKind.Absolute,out var address)?address.Host:"Unavailable")})
             {details.Children.Add(T(value.Item1,"mutedText",12));details.Children.Add(new TextBlock{Text=value.Item2,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});}
             if(s.Destination is not null) details.Children.Add(new TextBlock{Text=s.Destination,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});
             if(s.Error is not null) details.Children.Add(new TextBlock{Text=s.Error,TextWrapping=TextWrapping.Wrap,Foreground=B("error")});
-            details.Children.Add(T("Media preview not connected","mutedText",12));
+            if(s.Media is {} media)details.Children.Add(T(media.AudioOnly?"M4A audio":media.Height>0?$"MP4 · {media.Height}p":"MP4 video"));
+            if(s.State==TransferState.Completed&&s.Destination is string file&&File.Exists(file))
+            {
+                details.Children.Add(Action("Preview",()=>_=PreviewFile(file)));
+            }
         }else details.Children.Add(T("Select a download","mutedText"));
         UpdateTray();
         status.Text=historyError??$"{BrowserStatus()}   |   HTTP preview   |   {items.Count(i=>i.State==TransferState.Downloading)} active   ·   {items.Count(i=>i.State==TransferState.Completed)} completed";
@@ -162,19 +166,38 @@ public sealed partial class MainWindow : Window
     {
         var panel=new StackPanel{Spacing=10};
         panel.Children.Add(T("Appearance"));
-        var choice=new ComboBox{ItemsSource=new[]{"Dark","Light","Import JSON theme"},SelectedIndex=theme.Current.Base=="dark"?0:1};
+        var saved=theme.Saved();
+        var choices=new[]{"Dark","Light","Follow Windows","Import and preview…","Export current theme…"}
+            .Concat(saved.Select(path=>"Saved · "+Path.GetFileNameWithoutExtension(path)[6..])).ToArray();
+        var choice=new ComboBox{ItemsSource=choices,SelectedIndex=theme.SystemMode?2:theme.Current.Base=="dark"?0:1};
         panel.Children.Add(choice);
         panel.Children.Add(T("Themes change appearance only.","mutedText",12));
         var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Settings",Content=panel,PrimaryButtonText="Apply",CloseButtonText="Cancel"};
         if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
         try
         {
-            if(choice.SelectedIndex==2)
+            if(choice.SelectedIndex==4){await ExportJson("Lumen-theme",theme.Json);return;}
+            if(choice.SelectedIndex==2)theme.FollowSystem();
+            else if(choice.SelectedIndex>=3)
             {
-                var picker=new FileOpenPicker();picker.FileTypeFilter.Add(".json");InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(this));
-                var file=await picker.PickSingleFileAsync();if(file is null)return;
-                if((await file.GetBasicPropertiesAsync()).Size>65536)throw new FormatException("Theme too large.");
-                theme.Apply(await Windows.Storage.FileIO.ReadTextAsync(file));
+                string json;
+                var savedPath=choice.SelectedIndex>=5?saved[choice.SelectedIndex-5]:null;
+                if(savedPath!=null)json=File.ReadAllText(savedPath);
+                else
+                {
+                    var picker=new FileOpenPicker();picker.FileTypeFilter.Add(".json");InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(this));
+                    var file=await picker.PickSingleFileAsync();if(file is null)return;
+                    if((await file.GetBasicPropertiesAsync()).Size>65536)throw new FormatException("Theme too large.");
+                    json=await Windows.Storage.FileIO.ReadTextAsync(file);
+                }
+                var sample=theme.Parse(json);
+                var preview=new StackPanel{Padding=new Thickness(16),Spacing=sample.Spacing,Background=ThemeManager.ColorBrush(sample.Palette["surface"])};
+                preview.Children.Add(new TextBlock{Text="Movie.mp4 · 72%",FontFamily=new FontFamily(sample.Typeface),FontSize=sample.FontSize,Foreground=ThemeManager.ColorBrush(sample.Palette["text"])});
+                preview.Children.Add(new ProgressBar{Value=72,Foreground=ThemeManager.ColorBrush(sample.Palette["accent"])});
+                var result=await new ContentDialog{XamlRoot=root.XamlRoot,Title=sample.Name,Content=preview,PrimaryButtonText="Apply",SecondaryButtonText=savedPath==null?"":"Remove saved copy",CloseButtonText="Cancel"}.ShowAsync();
+                if(result==ContentDialogResult.Secondary&&savedPath!=null)File.Delete(savedPath);
+                if(result!=ContentDialogResult.Primary)return;
+                theme.Import(json);
             }else theme.Select(choice.SelectedIndex==1?"light":"dark");
             showSidebar=theme.Current.SidebarVisible;showInspector=theme.Current.InspectorVisible;cards=theme.Current.DefaultView=="cards";preferences.Save(preferences.Current with{ShowSidebar=showSidebar,ShowInspector=showInspector,Cards=cards});CloseProgressWindows();BuildShell();
         }catch(Exception e){await Notice("Theme could not be applied",e.Message);}

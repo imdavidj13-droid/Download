@@ -4,6 +4,12 @@ public sealed record DownloadSettings
 {
     public int SchemaVersion {get;init;} = 1;
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    public string CategoryRules {get;init;}="";
+    public string QueueRules {get;init;}="";
+    public int RetentionDays {get;init;}
+    public bool Sound {get;init;}=true;
+    public bool SkipDuplicates {get;init;}
+    public bool AutoRecover {get;init;}=true;
     public int GlobalKiB {get;init;}
     public Dictionary<string,int> SiteLimits {get;init;}=new();
     public string ProxyUrl {get;init;}="";
@@ -32,6 +38,9 @@ public sealed record DownloadSettings
     public bool Cards {get;init;} = false;
     public DownloadSettings Validate()
     {
+        if(CategoryRules==null||QueueRules==null||RetentionDays is <0 or >3650)throw new FormatException("Invalid rules or retention period.");
+        DownloadRules.Categories(CategoryRules);
+        DownloadRules.Queues(QueueRules);
         if(GlobalKiB is <0 or >1000000 || SiteLimits==null || SiteLimits.Any(p=>Uri.CheckHostName(p.Key)==UriHostNameType.Unknown||p.Value is <1 or >32))
             throw new FormatException("Invalid bandwidth or website connection limit.");
         if(ProxyUrl!=""&&(!Uri.TryCreate(ProxyUrl,UriKind.Absolute,out var proxy)||proxy.Scheme is not ("http" or "https" or "socks5")||proxy.UserInfo!=""||proxy.PathAndQuery!="/"||proxy.Fragment!=""))
@@ -66,6 +75,7 @@ public sealed class SettingsStore
     public void Save(DownloadSettings value)
     {
         var json=Serialize(value);
+        if(json.Length>65536)throw new FormatException("Settings file too large.");
         Directory.CreateDirectory(Path.GetDirectoryName(Location)!);
         File.WriteAllText(Location+".tmp",json);
         File.Move(Location+".tmp",Location,true);

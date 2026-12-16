@@ -4,6 +4,9 @@ public enum DownloadPriority { Low, Normal, High }
 public enum TransferState { Downloading, Paused, Completed, Queued, Stopped, Failed }
 public sealed record DownloadItem(string Name, string Category, string Size, int Progress, string Speed, string Remaining, TransferState State, string Source)
 {
+    public string QueueName {get;init;}="Default";
+    public int? LimitKiB {get;init;}
+    public DateTimeOffset? CompletedAt {get;init;}
     public MediaSelection? Media {get;init;}
     public Guid Id {get;init;} = Guid.NewGuid();
     public DownloadPriority Priority {get;init;} = DownloadPriority.Normal;

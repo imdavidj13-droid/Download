@@ -18,6 +18,8 @@ public sealed partial class MainWindow
     void RestoreHistory()
     {
         items.AddRange(history.Load());historyError=history.Warning;
+        var retention=preferences.Current.RetentionDays;
+        if(retention>0)items.RemoveAll(i=>i.State==TransferState.Completed&&(i.CompletedAt??i.AddedAt)<DateTimeOffset.UtcNow.AddDays(-retention));
         for(int index=0;index<items.Count;index++)
         {
             var item=items[index];
@@ -29,7 +31,8 @@ public sealed partial class MainWindow
                 transfers.Add(item.Id,transfer);
                 if(File.Exists(item.Destination)){items[index]=item with{State=TransferState.Failed,Error="Destination already exists; original file will not be overwritten."};continue;}
                 var bytes=transfer.RecoverableBytes;
-                items[index]=item with{State=item.State==TransferState.Downloading?TransferState.Paused:item.State,StartRequested=item.State==TransferState.Queued&&item.StartRequested,Progress=item.Media!=null?item.Progress:item.Bytes>0?(int)Math.Clamp(100.0*bytes/item.Bytes,0,99):0,Speed="—",Remaining="—"};
+                bool recover=item.State==TransferState.Downloading&&preferences.Current.AutoRecover;
+                items[index]=item with{State=recover?TransferState.Queued:item.State==TransferState.Downloading?TransferState.Paused:item.State,StartRequested=recover||item.State==TransferState.Queued&&item.StartRequested,Progress=item.Media!=null?item.Progress:item.Bytes>0?(int)Math.Clamp(100.0*bytes/item.Bytes,0,99):0,Speed="—",Remaining="—"};
             }
             catch(Exception){items[index]=item with{State=TransferState.Failed,Error="Saved transfer cannot be restored."};}
         }
@@ -93,8 +96,13 @@ public sealed partial class MainWindow
                 name=Path.ChangeExtension(name,media.AudioOnly?".m4a":".mp4");
             }
             if(deadline.IsCancellationRequested||closing)return false;
-            var category=Category(name);
-            var folder=p.RouteCategories?Path.Combine(p.Destination,category):p.Destination;
+            if(p.SkipDuplicates&&items.Any(x=>x.Source==uri.AbsoluteUri&&x.Media==media&&(x.State!=TransferState.Completed||File.Exists(x.Destination))))
+            {
+                await Notice("Already added","This source and output are already in your downloads.");return false;
+            }
+            var rule=DownloadRules.Categories(p.CategoryRules).FirstOrDefault(r=>r.Types.Contains(Path.GetExtension(name).TrimStart('.').ToLowerInvariant()));
+            var category=rule?.Name??Category(name);
+            var folder=rule?.Folder??(p.RouteCategories?Path.Combine(p.Destination,category):p.Destination);
             var destination=Path.Combine(folder,name);
             for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
                 destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
@@ -108,7 +116,15 @@ public sealed partial class MainWindow
     {
         while(!closing&&running.Count<preferences.Current.MaxActive)
         {
-            var next=QueuePolicy.Next(items,running.Keys,transfers.Keys,DateTimeOffset.UtcNow);
+            var windows=DownloadRules.Queues(preferences.Current.QueueRules);
+            var now=TimeOnly.FromDateTime(DateTime.Now);
+            bool Ready(DownloadItem job)
+            {
+                if(job.QueueName=="Default")return true;
+                var rule=windows.FirstOrDefault(q=>q.Name==job.QueueName);
+                return rule!=null&&rule.Includes(now)&&items.Count(x=>x.QueueName==job.QueueName&&running.ContainsKey(x.Id))<rule.Slots;
+            }
+            var next=QueuePolicy.Next(items.Where(Ready),running.Keys,transfers.Keys,DateTimeOffset.UtcNow);
             if(next is null)return;Start(next.Id);
         }
     }
@@ -138,6 +154,7 @@ public sealed partial class MainWindow
         if(!SaveHistory()){Update(id,i=>i with{State=TransferState.Failed,Error="Local history could not be saved."},false);return;}
         var cts=new CancellationTokenSource();running.Add(id,cts);
         var settings=preferences.Current;
+        if(items.First(x=>x.Id==id).LimitKiB is int cap)settings=settings with{SpeedLimitKiB=cap};
         Update(id,i=>i with{State=TransferState.Downloading,Error=null,StartRequested=false});
         if(settings.ShowProgressOnStart&&!hidden)ShowProgress(id);
         try
@@ -151,7 +168,7 @@ public sealed partial class MainWindow
             if(item.Media is {} media)
                 await Task.Run(()=>MediaTransfer.Run(new Uri(item.Source),transfer.Destination,media,settings,Report,cts.Token,id));
             else await transfer.RunAsync(settings,Report,cts.Token);
-            Update(id,i=>i with{State=TransferState.Completed,StartRequested=false,Progress=100,Speed="—",Remaining="—",Bytes=new FileInfo(transfer.Destination).Length,Size=FormatBytes(new FileInfo(transfer.Destination).Length)});
+            Update(id,i=>i with{State=TransferState.Completed,CompletedAt=DateTimeOffset.UtcNow,StartRequested=false,Progress=100,Speed="—",Remaining="—",Bytes=new FileInfo(transfer.Destination).Length,Size=FormatBytes(new FileInfo(transfer.Destination).Length)});
             NotifyTransfer(id,false);
         }
         catch(OperationCanceledException) when(cts.IsCancellationRequested)

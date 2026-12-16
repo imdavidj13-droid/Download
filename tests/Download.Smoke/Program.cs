@@ -10,6 +10,11 @@ try
 {
     var store=new SettingsStore(folder);
     var settings=new DownloadSettings{Destination=folder,MaxActive=4,ConnectionsPerFile=1,RetryCount=0,IdleTimeoutSeconds=10,UseSystemProxy=false};
+    var window=DownloadRules.Queues("Night | 23:00 | 06:00 | 2").Single();
+    Check(window.Includes(new TimeOnly(0,30))&&!window.Includes(new TimeOnly(6,0)),"Overnight queue mismatch.");
+    Check(DownloadRules.Categories("Books | pdf,epub | "+folder).Single().Types.Contains("pdf"),"Custom category failed.");
+    var sealedText=LocalSecrets.Seal("private-query");
+    Check(LocalSecrets.Open(sealedText)=="private-query"&&(!OperatingSystem.IsWindows()||!sealedText.Contains("private-query")),"Local secret protection failed.");
     store.Save(settings);
     Check(SettingsStore.Serialize(new SettingsStore(folder).Current)==SettingsStore.Serialize(settings),"Settings round-trip failed.");
     try{store.Save(settings with{MaxActive=0});throw new Exception("Invalid settings accepted.");}catch(FormatException){}
@@ -115,6 +120,7 @@ try
         try{await BrowserProtocol.Read<BrowserRequest>(oversized,CancellationToken.None);throw new Exception("Oversized native message accepted.");}catch(FormatException){}
     }
     MediaSmoke.Run();
+    ThemeSmoke.Run();
     await MediaExportSmoke.Run(folder,settings);
     await SegmentedSmoke.Run(folder,settings);
     Console.WriteLine("Settings, history, HTTP, restart recovery and segmented smoke checks passed.");

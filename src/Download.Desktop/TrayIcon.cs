@@ -26,10 +26,10 @@ internal sealed class TrayIcon : IDisposable
         if(!Available)return;
         var data=Data(NifTip);data.Tip=Short(text,127);Shell_NotifyIcon(1,ref data);
     }
-    public void Notify(string title,string message,bool error=false)
+    public void Notify(string title,string message,bool error=false,bool sound=true)
     {
         if(!Available)return;
-        var data=Data(NifInfo);data.InfoTitle=Short(title,63);data.Info=Short(message,255);data.InfoFlags=(error?3u:1u)|0x80u;
+        var data=Data(NifInfo);data.InfoTitle=Short(title,63);data.Info=Short(message,255);data.InfoFlags=(error?3u:1u)|0x80u|(sound?0u:0x10u);
         Shell_NotifyIcon(1,ref data);
     }
     static string Short(string text,int max)=>text.Length<=max?text:text[..max];

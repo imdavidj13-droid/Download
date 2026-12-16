@@ -74,7 +74,7 @@ public sealed partial class MainWindow
     {
         if(closing||failed&&!preferences.Current.NotifyErrors||!failed&&!preferences.Current.NotifyCompleted)return;
         var item=items.FirstOrDefault(x=>x.Id==id);
-        if(item is not null)tray?.Notify(failed?"Download failed":"Download complete",item.Name,failed);
+        if(item is not null)tray?.Notify(failed?"Download failed":"Download complete",item.Name,failed,preferences.Current.Sound);
     }
     async Task ExitGracefully()
     {
