@@ -25,7 +25,7 @@ static class MediaExportSmoke
             return output;
         }
         await Tool(ffmpeg,"-v error -f lavfi -i color=blue:s=160x90:r=25 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -g 25 -c:a aac -f hls -hls_time 1 example.m3u8");
-        await Tool(ffmpeg,"-v error -i example.m3u8 -map 0:v:0 -map 0:a:0 -c copy -f dash -seg_duration 1 example.mpd");
+        await Tool(ffmpeg,"-v error -f lavfi -i color=blue:s=160x90:r=25 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -g 25 -c:a aac -f dash -seg_duration 1 example.mpd");
         File.WriteAllText(Path.Combine(folder,"master.m3u8"),"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=160x90\nexample.m3u8\n");
         using var server=new TcpListener(IPAddress.Loopback,0);
         server.Start();
