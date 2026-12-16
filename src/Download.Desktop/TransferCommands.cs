@@ -7,10 +7,37 @@ public sealed partial class MainWindow
     readonly Dictionary<Guid,HttpTransfer> transfers=new();
     readonly Dictionary<Guid,CancellationTokenSource> running=new();
     readonly Dictionary<Guid,TransferState> requestedStops=new();
-    void Update(Guid id,Func<DownloadItem,DownloadItem> update)
+    bool closing;
+    readonly DownloadHistory history=new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Download"));
+    string? historyError;
+    bool SaveHistory()
+    {
+        try{history.Save(items);historyError=null;return true;}
+        catch(Exception){historyError="History could not be saved. Check local storage.";return false;}
+    }
+    void RestoreHistory()
+    {
+        items.AddRange(history.Load());historyError=history.Warning;
+        for(int index=0;index<items.Count;index++)
+        {
+            var item=items[index];
+            if(item.State==TransferState.Completed)continue;
+            try
+            {
+                if(item.Destination is null||!Path.IsPathFullyQualified(item.Destination)||!Uri.TryCreate(item.Source,UriKind.Absolute,out var uri))throw new FormatException("Invalid saved transfer.");
+                var transfer=new HttpTransfer(uri,item.Destination,item.Id);
+                transfers.Add(item.Id,transfer);
+                if(File.Exists(item.Destination)){items[index]=item with{State=TransferState.Failed,Error="Destination already exists; original file will not be overwritten."};continue;}
+                var bytes=transfer.RecoverableBytes;
+                items[index]=item with{State=item.State==TransferState.Downloading?TransferState.Paused:item.State,Progress=item.Bytes>0?(int)Math.Clamp(100.0*bytes/item.Bytes,0,99):0,Speed="—",Remaining="—"};
+            }
+            catch(Exception){items[index]=item with{State=TransferState.Failed,Error="Saved transfer cannot be restored."};}
+        }
+    }
+    void Update(Guid id,Func<DownloadItem,DownloadItem> update,bool persist=true)
     {
         var index=items.FindIndex(x=>x.Id==id);if(index<0)return;
-        items[index]=update(items[index]);if(selected?.Id==id)selected=items[index];Refresh();
+        items[index]=update(items[index]);if(selected?.Id==id)selected=items[index];if(persist)SaveHistory();if(!closing)Refresh();
     }
     static string Category(string name)=>Path.GetExtension(name).ToLowerInvariant() switch
     {
@@ -44,15 +71,16 @@ public sealed partial class MainWindow
             for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
                 destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
             selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Destination=destination};
-            transfers.Add(selected.Id,new HttpTransfer(uri,destination));items.Insert(0,selected);filter="All downloads";Refresh();
+            transfers.Add(selected.Id,new HttpTransfer(uri,destination,selected.Id));items.Insert(0,selected);filter="All downloads";
+            if(!SaveHistory()){transfers.Remove(selected.Id);items.Remove(selected);selected=null;SaveHistory();Refresh();await Notice("Cannot save download","Local history is unavailable. The transfer was not started.");return;}Refresh();
             if(p.StartImmediately)Pump();
         }catch(Exception e){await Notice("Could not add download",e.Message);}
     }
     void Pump()
     {
-        while(running.Count<preferences.Current.MaxActive)
+        while(!closing&&running.Count<preferences.Current.MaxActive)
         {
-            var next=items.FirstOrDefault(x=>x.State==TransferState.Queued&&!running.ContainsKey(x.Id));
+            var next=items.FirstOrDefault(x=>x.State==TransferState.Queued&&!running.ContainsKey(x.Id)&&transfers.ContainsKey(x.Id));
             if(next is null)return;Start(next.Id);
         }
     }
@@ -76,7 +104,8 @@ public sealed partial class MainWindow
     }
     async void Start(Guid id)
     {
-        if(!transfers.TryGetValue(id,out var transfer))return;
+        if(closing||!transfers.TryGetValue(id,out var transfer))return;
+        if(!SaveHistory()){Update(id,i=>i with{State=TransferState.Failed,Error="Local history could not be saved."},false);return;}
         var cts=new CancellationTokenSource();running.Add(id,cts);
         var settings=preferences.Current;
         Update(id,i=>i with{State=TransferState.Downloading,Error=null});
@@ -84,8 +113,8 @@ public sealed partial class MainWindow
         {
             await transfer.RunAsync(settings,p=>DispatcherQueue.TryEnqueue(()=>
             {
-                if(!running.TryGetValue(id,out var active)||active!=cts)return;
-                Update(id,i=>i with{Bytes=p.Total??p.Received,Size=p.Total.HasValue?FormatBytes(p.Total.Value):FormatBytes(p.Received)+" +",Progress=p.Total is >0?(int)Math.Clamp(100.0*p.Received/p.Total.Value,0,99):0,Speed=FormatBytes((long)p.BytesPerSecond)+"/s",Remaining=p.Total.HasValue&&p.BytesPerSecond>0?TimeSpan.FromSeconds(Math.Min(864000,Math.Max(0,(p.Total.Value-p.Received)/p.BytesPerSecond))).ToString(@"hh\:mm\:ss"):"—"});
+                if(closing||!running.TryGetValue(id,out var active)||active!=cts)return;
+                Update(id,i=>i with{Bytes=p.Total??p.Received,Size=p.Total.HasValue?FormatBytes(p.Total.Value):FormatBytes(p.Received)+" +",Progress=p.Total is >0?(int)Math.Clamp(100.0*p.Received/p.Total.Value,0,99):0,Speed=FormatBytes((long)p.BytesPerSecond)+"/s",Remaining=p.Total.HasValue&&p.BytesPerSecond>0?TimeSpan.FromSeconds(Math.Min(864000,Math.Max(0,(p.Total.Value-p.Received)/p.BytesPerSecond))).ToString(@"hh\:mm\:ss"):"—"},false);
             }),cts.Token);
             Update(id,i=>i with{State=TransferState.Completed,Progress=100,Speed="—",Remaining="—",Bytes=new FileInfo(transfer.Destination).Length,Size=FormatBytes(new FileInfo(transfer.Destination).Length)});
         }
@@ -96,7 +125,7 @@ public sealed partial class MainWindow
             Update(id,i=>i with{State=target,Speed="—",Remaining="—",Progress=target==TransferState.Stopped?0:i.Progress});
         }
         catch(Exception e){Update(id,i=>i with{State=TransferState.Failed,Error=e.Message,Speed="—",Remaining="—"});}
-        finally{running.Remove(id);requestedStops.Remove(id);cts.Dispose();if(preferences.Current.StartImmediately)Pump();}
+        finally{running.Remove(id);requestedStops.Remove(id);cts.Dispose();if(!closing&&preferences.Current.StartImmediately)Pump();}
     }
     void DeleteSelected()
     {
