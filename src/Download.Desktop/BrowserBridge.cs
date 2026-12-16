@@ -42,7 +42,7 @@ public sealed partial class MainWindow
                 if(!BrowserProtocol.Valid(request))reply=new(false,"Invalid request.");
                 else
                 {
-                    if(request!.Action=="inspect")deadline.CancelAfter(TimeSpan.FromSeconds(25));
+                    if(request!.Action is "inspect" or "download")deadline.CancelAfter(TimeSpan.FromSeconds(25));
                     if(request.Action=="intercept")deadline.CancelAfter(TimeSpan.FromSeconds(90));
                     var response=new TaskCompletionSource<BrowserReply>(TaskCreationOptions.RunContinuationsAsynchronously);
                     if(!DispatcherQueue.TryEnqueue(async ()=>{if(deadline.IsCancellationRequested)return;try{response.TrySetResult(await ReceiveBrowser(request!,deadline.Token));}catch{response.TrySetResult(new(false,"Desktop unavailable."));}}))
@@ -79,6 +79,16 @@ public sealed partial class MainWindow
                 bool accepted=await BrowserDownloadDialog(request,token);
                 return new(accepted,accepted?"Queued in Lumen.":"Continue in browser.");
             }
+            finally{browserPrompt=false;}
+        }
+        if(preferences.Current.SkipBrowserConfirmation)
+        {
+            try
+            {
+                bool accepted=await QueueBrowserImmediately(request,token);
+                return new(accepted,accepted?"Download queued in Lumen.":"Lumen could not accept the download.");
+            }
+            catch(Exception e){return new(false,e is OperationCanceledException?"Download source inspection timed out.":"Could not queue download. Check the source, destination and history.");}
             finally{browserPrompt=false;}
         }
         _=ConfirmBrowserDownload(request);
