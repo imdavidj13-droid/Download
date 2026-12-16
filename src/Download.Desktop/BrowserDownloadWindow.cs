@@ -80,15 +80,15 @@ public sealed partial class MainWindow
                 var filename=CleanDownloadName(name.Text,leaf,null);
                 if(stream)filename=Path.ChangeExtension(filename,media!.AudioOnly?".m4a":".mp4");
                 if(Path.GetFileNameWithoutExtension(filename).Length==0)throw new FormatException("Enter a filename.");
-                accepted=QueueDownload(uri,filename,media,folder.Text.Trim(),category.SelectedItem as string,immediate,deadline);
+                accepted=QueueDownload(uri,filename,media,folder.Text.Trim(),category.SelectedItem as string,immediate,deadline,fromBrowser:true);
                 if(!closed)win.Close();
             }
             catch(Exception ex){if(!closed){message.Text=ex.Message;message.Foreground=B("error");start!.IsEnabled=true;later!.IsEnabled=true;}}
             finally{busy=false;}
             await Task.CompletedTask;
         }
-        actions.Children.Add(Tap("Cancel","Cancel",()=>win.Close(),"raised"));
-        later=Tap("Download later","Download later",()=>_=Submit(false),"raised");
+        actions.Children.Add(Action("Cancel",()=>win.Close()));
+        later=Action("Download later",()=>_=Submit(false));
         start=Tap(Pair("\uE896","Start download","onAccent"),"Start download",()=>_=Submit(true),"accent");
         later.IsEnabled=start.IsEnabled=!stream;
         actions.Children.Add(later);actions.Children.Add(start);panel.Children.Add(actions);
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
                     if(index<0||index>=choices.Length||picked!=null&&(choices[index].Height!=picked.Height||choices[index].Rate!=picked.Rate))
                         throw new InvalidOperationException("The selected stream changed. Choose the video again in your browser.");
                     quality.ItemsSource=choices.Select(x=>x.Label).ToArray();quality.SelectedIndex=index;quality.IsEnabled=true;
-                    void Describe(){var choice=choices[quality.SelectedIndex];message.Text=choice.Audio!=null?"Separate audio track detected · will be combined with video.":"Audio, if present in the selected stream, will be preserved.";message.Foreground=B("mutedText");}
+                    void Describe(){var choice=choices[quality.SelectedIndex];message.Text=choice.Audio!=null?"Separate audio track detected · will be combined with video.":choice.ExpectedAudio?"Audio is expected in this stream and will be required in the export.":"Audio, if present in the selected stream, will be preserved.";message.Foreground=B("mutedText");}
                     quality.SelectionChanged+=(_,_)=>{if(quality.SelectedIndex>=0)Describe();};Describe();
                     if(picked?.Seconds is double seconds&&seconds>0)metadata.Text+=" · "+TimeSpan.FromSeconds(Math.Min(seconds,864000)).ToString(@"hh\:mm\:ss");
                     if(picked?.EstimatedBytes is long bytes&&bytes>0)metadata.Text+=" · approx. "+FormatBytes(bytes);
