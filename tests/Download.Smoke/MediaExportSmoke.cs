@@ -70,6 +70,13 @@ static class MediaExportSmoke
         var serving=Serve();
         try
         {
+            var hls=(await MediaManifest.Inspect(new Uri(origin,"master.m3u8"),settings,token)).Single();
+            var child=(await MediaManifest.Inspect(new Uri(origin,"example.m3u8"),settings,token)).Single();
+            var dash=(await MediaManifest.Inspect(new Uri(origin,"example.mpd"),settings,token)).Single();
+            if(hls.Height!=90||hls.Rate!=100000||hls.Seconds is not (>2.9 and <3.1)||hls.EstimatedBytes!=37500||
+                hls.TrackKey!=child.TrackKey||dash.Height!=90||dash.AudioKey==null||dash.Seconds is not (>2.9 and <3.1))
+                throw new Exception("Browser quality metadata or master/child identity is incorrect.");
+            Console.WriteLine("Verified browser quality metadata and master/child identity.");
             foreach(var (path,name,audio) in new[]{("master.m3u8","hls.mp4",false),("example.mpd","dash.mp4",false),("example.mpd","sound.m4a",true)})
             {
                 var source=new Uri(origin,path);

@@ -9,6 +9,7 @@ public sealed record MediaTrack(Uri Source, bool Playlist, Func<Uri[]> Parts, do
 public sealed record MediaChoice(int Height, long Rate, MediaTrack Video, MediaTrack? Audio)
 {
     public long AudioRate {get;init;}
+    public long AverageRate {get;init;}
     public string Label => (Height > 0 ? $"{Height}p" : "Source") + (Rate > 0 ? $" · {Rate/1000} kb/s" : "");
 }
 
@@ -50,20 +51,24 @@ public static class MediaManifest
             }
             catch(Exception e) when(e is not OperationCanceledException){return tracks[track.Source]=null;}
         }
+        static string TrackKey(MediaTrack track)
+        {
+            var parts=track.Parts();
+            var identity=parts[0].GetLeftPart(UriPartial.Path)+"\n"+parts[^1].GetLeftPart(UriPartial.Path);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
+        }
         for(int i=0;i<Math.Min(variants.Length,12);i++)
         {
             var variant=variants[i];
             try
             {
                 var video=await CheckedTrack(variant.Video).ConfigureAwait(false);
-                if(video==null||variant.Audio!=null&&await CheckedTrack(variant.Audio).ConfigureAwait(false)==null)continue;
-                var rate=(double)variant.Rate+variant.AudioRate;
+                var audio=variant.Audio==null?null:await CheckedTrack(variant.Audio).ConfigureAwait(false);
+                if(video==null||variant.Audio!=null&&audio==null)continue;
+                var rate=(double)(variant.AverageRate>0?variant.AverageRate:variant.Rate)+variant.AudioRate;
                 double? estimate=video.Seconds*rate/8;
-                var parts=video.Parts();
-                var trackIdentity=parts[0].GetLeftPart(UriPartial.Path)+"\n"+parts[^1].GetLeftPart(UriPartial.Path);
-                var trackKey=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(trackIdentity)));
                 result.Add(new(i,variant.Height,variant.Rate,video.Seconds,
-                    estimate is >0 and <long.MaxValue?(long)estimate.Value:null,trackKey));
+                    estimate is >0 and <long.MaxValue?(long)estimate.Value:null,TrackKey(video),audio==null?null:TrackKey(audio)));
             }
             catch(Exception e) when(e is not OperationCanceledException){/* Skip unsupported variants. */}
         }
@@ -115,7 +120,8 @@ public static class MediaManifest
                 if(++i>=lines.Length||lines[i].StartsWith('#'))throw new FormatException("Missing variant URI.");
                 var codecs=Attr(fields,"CODECS");
                 if(height==0&&codecs!=""&&codecs.Split(',').All(codec=>codec.StartsWith("mp4a")||codec is "ac-3" or "ec-3" or "opus"))continue;
-                choices.Add(new(height,rate,Playlist(lines[i]),audio.GetValueOrDefault(Attr(fields,"AUDIO"))));
+                long.TryParse(Attr(fields,"AVERAGE-BANDWIDTH"),out var averageRate);
+                choices.Add(new MediaChoice(height,rate,Playlist(lines[i]),audio.GetValueOrDefault(Attr(fields,"AUDIO"))){AverageRate=averageRate});
             }
             else if(line.StartsWith("#EXTINF:")&&double.TryParse(line[8..].Split(',')[0],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var length)&&double.IsFinite(length)&&length>0)
                 seconds+=length;

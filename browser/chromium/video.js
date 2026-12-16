@@ -2,6 +2,7 @@
 (()=>{
   const known=new Map(), protectedPlayers=new WeakSet();
   let diagnostics=false;
+  let family=null;
   const reasons=new WeakMap();
   const xSite=["x.com","twitter.com","www.x.com","www.twitter.com"].includes(location.hostname);
   let types=[],enabled=false,excluded=[],network=true,candidates=[],scheduled=false,menu=null,loading=false;
@@ -10,7 +11,8 @@
   const style=document.createElement("style");
   style.textContent="button{pointer-events:auto;border:1px solid #ffffff26;background:#21243a;color:#fff;font:600 12px/1.4 system-ui;padding:7px 11px;border-radius:6px;box-shadow:0 2px 8px #0005;cursor:pointer}button:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}button:disabled{opacity:.6;cursor:default}.anchor{position:absolute;white-space:nowrap;background:#7435c5;border-radius:10px;padding:8px 13px}.anchor:hover{background:#8b4de0}.menu button:hover{background:#39295f}.menu{position:absolute;pointer-events:auto;width:290px;max-height:320px;overflow:auto;background:#141725;color:#f4f3f9;border:1px solid #444052;border-radius:14px;padding:14px;font:12px/1.5 system-ui;box-shadow:0 6px 20px #0006}.menu button{display:block;width:100%;margin-top:6px;text-align:left;overflow-wrap:anywhere;box-shadow:none}.menu p{margin:5px 0;color:#b8bdcc}.menu strong{font-size:13px}";
   shadow.append(style);document.documentElement.append(root);
-  function protectedVideo(v){return !!v.mediaKeys||!!v.srcObject||protectedPlayers.has(v);}
+  function workerMedia(v){return typeof MediaSourceHandle!=="undefined"&&v.srcObject instanceof MediaSourceHandle;}
+  function protectedVideo(v){return !!v.mediaKeys||!!v.srcObject&&!workerMedia(v)||protectedPlayers.has(v);}
   function direct(v){
     if(protectedVideo(v))return null;
     const u=LumenMedia.safeUrl(v.currentSrc||v.src||"");
@@ -47,7 +49,7 @@
     if(protectedVideo(v))return [];
     const own=direct(v);
     if(own)return [{...own,bytes:candidates.find(c=>c.url===own.url)?.bytes}];
-    if(!network||v.paused||v.ended||!v.currentSrc.startsWith("blob:"))return [];
+    if(!network||v.paused||v.ended||!(v.currentSrc.startsWith("blob:")||workerMedia(v)))return [];
     const players=[...document.querySelectorAll("video")].filter(player=>player.isConnected);
     if(xSite){
       const key=posterKey(v);
@@ -61,7 +63,14 @@
     const manifests=candidates.filter(c=>c.kind!=="direct");
     // A lone blob player and a lone manifest can be associated. For ambiguous
     // pages use the player's own direct URL, or a known media identifier.
-    return manifests.length===1?[{...manifests[0],network:true}]:[];
+    if(manifests.length===1)return [{...manifests[0],network:true}];
+    if(manifests.length<2||manifests.length>6)return [];
+    const signature=JSON.stringify([location.href,v.currentSrc,...manifests.map(source=>source.url).sort()]);
+    if(family?.signature!==signature||family.video!==v){
+      family={video:v,signature,items:[]};
+      void resolveFamily(family,manifests);
+    }
+    return family.items;
   }
   function metadata(seconds,bytes,estimated){
     const parts=[];
@@ -78,6 +87,26 @@
   }
   function ask(action,item,quality){
     return chrome.runtime.sendMessage({action,url:item.url,network:item.network,timing:item.timing,quality});
+  }
+  async function resolveFamily(group,manifests){
+    try{
+      const inspected=[];
+      for(const source of manifests){
+        if(family!==group)return;
+        const item={...source,network:true};
+        const reply=await ask("inspect",item);
+        if(!reply?.ok||!reply.qualities?.length)return;
+        inspected.push({...item,qualities:reply.qualities});
+      }
+      // A master and its child playlists share the same track identities.
+      // A second independent video or unresolved playlist stays ambiguous.
+      const root=inspected.find(item=>{
+        const tracks=new Set(item.qualities.flatMap(quality=>[quality.trackKey,quality.audioKey]).filter(Boolean));
+        return inspected.every(candidate=>candidate.qualities.every(quality=>tracks.has(quality.trackKey)));
+      });
+      if(family===group&&root)group.items=[root];
+    }catch{/* No verified association. */}
+    finally{schedule();}
   }
   async function openMenu(video,button){
     closeMenu();
@@ -107,9 +136,10 @@
         continue;
       }
       try{
-        const reply=await ask("inspect",item);
+        const reply=item.qualities?{ok:true,qualities:item.qualities}:await ask("inspect",item);
         if(!reply?.ok)failure=reply?.message||"No supported stream was found.";
         for(const quality of reply?.qualities||[]){
+          if(!quality.height&&rows.some(row=>row.quality?.audioKey===quality.trackKey))continue;
           const id=quality.trackKey;
           const row={item,quality,height:quality.height,format:"MP4",detail:metadata(quality.seconds??video.duration,quality.estimatedBytes,true)};
           const prior=seen.get(id);
@@ -173,7 +203,7 @@
     }
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
-  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];schedule();fetchCandidates();}
+  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];family=null;schedule();fetchCandidates();}
   const defaults={diagnostics:false,videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[]};
   chrome.storage.local.get(defaults).then(updateSettings);
   chrome.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if("diagnostics" in changes)diagnostics=changes.diagnostics.newValue===true;

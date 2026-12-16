@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Text.Json;
 namespace Download.Core;
 public sealed record BrowserRequest(int Version,string Action,string? Url=null,bool Stream=false,string? Filename=null, BrowserQuality? Quality=null);
-public sealed record BrowserQuality(int Index,int Height,long Rate,double? Seconds=null,long? EstimatedBytes=null,string? TrackKey=null);
+public sealed record BrowserQuality(int Index,int Height,long Rate,double? Seconds=null,long? EstimatedBytes=null,string? TrackKey=null,string? AudioKey=null);
 public sealed record BrowserReply(bool Ok,string Message,BrowserQuality[]? Qualities=null);
 public static class BrowserProtocol
 {
