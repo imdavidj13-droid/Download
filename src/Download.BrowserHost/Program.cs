@@ -17,7 +17,7 @@ try
     if(!chromium&&!gecko)throw new InvalidOperationException("Unregistered extension.");
     var request=await BrowserProtocol.Read<BrowserRequest>(input,timeout.Token);
     if(!BrowserProtocol.Valid(request))throw new FormatException("Unsupported browser request.");
-    if(request!.Action=="inspect")timeout.CancelAfter(TimeSpan.FromSeconds(30));
+    if(request!.Action is "inspect" or "download")timeout.CancelAfter(TimeSpan.FromSeconds(30));
     if(request.Action=="intercept")timeout.CancelAfter(TimeSpan.FromSeconds(105));
     var sid=WindowsIdentity.GetCurrent().User?.Value??throw new InvalidOperationException("No user identity.");
     var pipeName=BrowserProtocol.PipeName+"."+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sid)))[..24];
