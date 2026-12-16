@@ -63,7 +63,8 @@ public sealed partial class MainWindow
         if(state==TransferState.Downloading)
         {
             if(running.ContainsKey(id))return;
-            Update(id,i=>i with{State=TransferState.Queued,Error=null});Pump();
+            Update(id,i=>i with{State=TransferState.Queued,Error=null});
+            if(running.Count<preferences.Current.MaxActive)Start(id);
         }
         else if(running.TryGetValue(id,out var cts)){requestedStops[id]=state;cts.Cancel();}
         else
