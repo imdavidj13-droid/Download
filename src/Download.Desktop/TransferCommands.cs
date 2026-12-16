@@ -56,33 +56,43 @@ public sealed partial class MainWindow
         // Prefix all remote names to avoid reserved Windows device names.
         return "download-"+(string.IsNullOrWhiteSpace(name)?"file":name);
     }
-    async Task AddUrl(string? browserUrl=null,bool stream=false)
+    async Task<bool> AddUrl(string? browserUrl=null,bool stream=false,string? filename=null,CancellationToken deadline=default)
     {
         var input=new TextBox{PlaceholderText="https://example.com/file.zip",Text=browserUrl??""};
+        input.IsReadOnly=deadline.CanBeCanceled;
         var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title=browserUrl is null?"Add download":"Confirm browser download",Content=input,PrimaryButtonText="Add",CloseButtonText="Cancel"};
-        if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
+        using var expiry=deadline.Register(()=>DispatcherQueue.TryEnqueue(()=>dialog.Hide()));
+        if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return false;
         if(!Uri.TryCreate(input.Text.Trim(),UriKind.Absolute,out var uri)||uri.Scheme is not ("http" or "https")||uri.UserInfo.Length>0)
-        {await Notice("Invalid URL","Enter an HTTP or HTTPS URL without embedded credentials.");return;}
+        {await Notice("Invalid URL","Enter an HTTP or HTTPS URL without embedded credentials.");return false;}
         try
         {
             var p=preferences.Current;
+            deadline.ThrowIfCancellationRequested();
             var name=SafeName(uri);
+            if(!string.IsNullOrWhiteSpace(filename))
+            {
+                var leaf=Path.GetFileName(filename).Trim(' ','.');
+                if(leaf.Length is >0 and <=140 && leaf.IndexOfAny(Path.GetInvalidFileNameChars())<0)
+                    name="download-"+leaf;
+            }
             MediaSelection? media=null;
             if((stream&&input.Text.Trim()==browserUrl)||Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd")
             {
                 var choices=await MediaManifest.Read(uri,p,browserLifetime?.Token??CancellationToken.None);
-                if(closing)return;
+                if(closing)return false;
                 int preferred=p.PreferredHeight==0?0:Array.FindIndex(choices,x=>x.Height<=p.PreferredHeight);
                 var quality=new ComboBox{Header="Video quality",ItemsSource=choices.Select(x=>x.Label).ToArray(),SelectedIndex=preferred<0?choices.Length-1:preferred};
                 var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=p.AudioDefault?1:0};
                 var panel=new StackPanel{Spacing=12};
                 panel.Children.Add(quality);panel.Children.Add(output);
                 var picker=new ContentDialog{XamlRoot=root.XamlRoot,Title="Download stream",Content=panel,PrimaryButtonText="Add",CloseButtonText="Cancel"};
-                if(await picker.ShowAsync()!=ContentDialogResult.Primary)return;
+                if(await picker.ShowAsync()!=ContentDialogResult.Primary)return false;
                 var choice=choices[quality.SelectedIndex];
                 media=new(quality.SelectedIndex,choice.Height,choice.Rate,output.SelectedIndex==1);
                 name=Path.ChangeExtension(name,media.AudioOnly?".m4a":".mp4");
             }
+            if(deadline.IsCancellationRequested||closing)return false;
             var category=Category(name);
             var folder=p.RouteCategories?Path.Combine(p.Destination,category):p.Destination;
             var destination=Path.Combine(folder,name);
@@ -90,9 +100,9 @@ public sealed partial class MainWindow
                 destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
             selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Media=media,Destination=destination,StartRequested=p.StartImmediately};
             transfers.Add(selected.Id,new HttpTransfer(uri,destination,selected.Id));items.Add(selected);filter="All downloads";
-            if(!SaveHistory()){transfers.Remove(selected.Id);var removedId=selected.Id;items.Remove(selected);selected=null;SaveHistory();RefreshProgressWindow(removedId);Refresh();await Notice("Cannot save download","Local history is unavailable. The transfer was not started.");return;}Refresh();
-            Pump();
-        }catch(Exception e){await Notice("Could not add download",e.Message);}
+            if(!SaveHistory()){transfers.Remove(selected.Id);var removedId=selected.Id;items.Remove(selected);selected=null;SaveHistory();RefreshProgressWindow(removedId);Refresh();await Notice("Cannot save download","Local history is unavailable. The transfer was not started.");return false;}Refresh();
+            Pump();return true;
+        }catch(Exception e){await Notice("Could not add download",e.Message);return false;}
     }
     void Pump()
     {

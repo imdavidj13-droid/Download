@@ -18,7 +18,7 @@ async function handoff(){
   const frame={url:"https://example.org/watch",documentId:"document-a"};
   const sender={...frame,tab:{id:42},frameId:0,id:"extension"};
   const session={},sent=[];
-  const chrome={
+  const chrome={downloads:{onCreated:event()},
     runtime:{id:sender.id,onInstalled:event(),onMessage:event(),async sendNativeMessage(host,message){
       sent.push(message);return {ok:true};
     }},
@@ -50,3 +50,31 @@ async function handoff(){
   console.log("Document-scoped media handoff tests passed.");
 }
 handoff().catch(error=>{console.error(error);process.exitCode=1;});
+async function interception(){
+  const event={addListener(){}};
+  const calls=[];
+  let accept=false;
+  const chrome={
+    downloads:{onCreated:{addListener(fn){this.fire=fn;}},pause:async()=>calls.push("pause"),
+      resume:async()=>calls.push("resume"),cancel:async()=>calls.push("cancel")},
+    runtime:{onInstalled:event,onMessage:event,async sendNativeMessage(host,message){
+      calls.push(message.action);return {ok:accept};
+    }},
+    storage:{onChanged:event,local:{get:async defaults=>({...defaults,intercept:true,excludedTypes:["pdf"],excludedHosts:["private.example"]})}},
+    contextMenus:{onClicked:event},webNavigation:{onCommitted:event,onHistoryStateUpdated:event},
+    tabs:{onRemoved:event,onReplaced:event},webRequest:{onHeadersReceived:event}
+  };
+  require("node:vm").runInNewContext(require("node:fs").readFileSync(
+    require.resolve("../../browser/chromium/background.js"),"utf8"),
+    {chrome,importScripts(){},LumenMedia:{classify,safeUrl,label}});
+  const item={url:"https://example.org/data",id:2,state:"in_progress"};
+  for(const extra of [{referrer:"https://private.example/page"},{filename:"file.PDF"},{incognito:true}])
+    await chrome.downloads.onCreated.fire({...item,...extra});
+  assert.deepEqual(calls,[]);
+  await chrome.downloads.onCreated.fire(item);
+  accept=true;
+  await chrome.downloads.onCreated.fire(item);
+  assert.deepEqual(calls,["pause","intercept","resume","pause","intercept","cancel"]);
+  console.log("Browser interception and fallback tests passed.");
+}
+interception().catch(error=>{console.error(error);process.exitCode=1;});

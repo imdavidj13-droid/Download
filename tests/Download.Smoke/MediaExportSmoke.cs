@@ -29,6 +29,24 @@ static class MediaExportSmoke
         await Tool(ffmpeg,"-v error -f lavfi -i color=blue:s=160x90:r=25 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -g 25 -c:a aac -f hls -hls_time 1 example.m3u8");
         await Tool(ffmpeg,"-v error -f lavfi -i color=blue:s=160x90:r=25 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -g 25 -c:a aac -f dash -seg_duration 1 example.mpd");
         File.WriteAllText(Path.Combine(folder,"master.m3u8"),"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=160x90\nexample.m3u8\n");
+        var live=Path.Combine(Path.GetTempPath(),"x-source.txt");
+        if(Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)live=Path.Combine(temp,"x-source.txt");
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&File.Exists(live))
+        {
+            try
+            {
+                var url=new Uri(File.ReadAllText(live));
+                if(url.Scheme!="https"||url.Host!="video.twimg.com")throw new FormatException();
+                using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(40));
+                var options=await MediaManifest.Read(url,settings,limit.Token);
+                var pick=options.Last();
+                await MediaTransfer.Run(url,Path.Combine(folder,"live.mp4"),new(options.Length-1,pick.Height,pick.Rate,false),settings,_=>{},limit.Token);
+                if((await Tool(probe,"-v error -show_entries stream=codec_type -of csv=p=0 live.mp4")).Contains("video"))
+                    Console.WriteLine("Verified public X video export on this runner.");
+            }
+            catch(Exception e){Console.WriteLine("X export unverified: "+e.GetType().Name);}
+            finally{File.Delete(live);}
+        }
         using var server=new TcpListener(IPAddress.Loopback,0);
         server.Start();
         var origin=new Uri($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/");

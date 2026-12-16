@@ -1,0 +1,56 @@
+const {chromium}=require("playwright");
+const http=require("node:http"),fs=require("node:fs"),path=require("node:path");
+const assert=require("node:assert/strict");
+const {execFileSync}=require("node:child_process");
+
+async function run(){
+  const dir=path.resolve("browser/chromium");
+  const fixture=path.join(process.env.RUNNER_TEMP,"lumen.webm");
+  execFileSync(process.env.LUMEN_TEST_FFMPEG,["-v","error","-f","lavfi","-i","color=blue:s=320x180:r=25","-t","4","-c:v","libvpx-vp9",fixture]);
+  const server=http.createServer((req,res)=>{
+    if(req.url==="/clip.webm"){res.writeHead(200,{"Content-Type":"video/webm","Content-Length":fs.statSync(fixture).size});fs.createReadStream(fixture).pipe(res);}
+    else if(req.url==="/index.m3u8"){res.writeHead(200,{"Content-Type":"application/vnd.apple.mpegurl"});res.end("#EXTM3U\n#EXTINF:4,\nclip.webm\n#EXT-X-ENDLIST");}
+    else{res.writeHead(200,{"Content-Type":"text/html"});res.end('<video muted autoplay loop src="/clip.webm"></video>');}
+  });
+  await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
+  let ctx;
+  try{
+    ctx=await chromium.launchPersistentContext("",{channel:"chromium",headless:true,args:["--disable-extensions-except="+dir,"--load-extension="+dir]});
+    const page=await ctx.newPage(),cdp=await ctx.newCDPSession(page);
+    async function overlay(){
+      const tree=await cdp.send("DOM.getDocument",{depth:-1,pierce:true});
+      return JSON.stringify(tree).includes("↓ Download video");
+    }
+    await page.goto("http://127.0.0.1:"+server.address().port);
+    const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent("serviceworker",{timeout:15000});
+    assert(worker.url().includes("cheepcdbikjiohcclkphgaideomgdpfc"));
+    await page.waitForFunction(()=>document.querySelector("video").currentTime>0);
+    await page.waitForTimeout(800);
+    assert(await overlay(),"Missing floating direct video button");
+    await page.evaluate(async()=>{
+      const video=document.querySelector("video");
+      video.src=URL.createObjectURL(await (await fetch("/clip.webm")).blob());
+      await video.play();
+      await fetch("/index.m3u8");
+    });
+    await page.waitForTimeout(1800);
+    assert(await worker.evaluate(async()=>Object.values(await chrome.storage.session.get(null)).some(v=>v.items?.some(x=>x.kind==="hls"))),"Missing network manifest");
+    assert(await overlay(),"No overlay on playing blob video");
+    console.log("Verified Chromium playback, direct and blob overlays, HLS request detection.");
+    try{
+      await page.goto("https://x.com/NASA/status/1592772202289430528",{waitUntil:"domcontentloaded",timeout:30000});
+      await page.locator("article video").first().waitFor({timeout:20000});
+      await page.locator("article video").first().evaluate(v=>{v.muted=true;return v.play()});
+      await page.waitForTimeout(4000);
+      const played=await page.locator("article video").first().evaluate(v=>v.currentTime>0);
+      const button=await overlay();
+      console.log("X playback:",played,"overlay:",button);
+      if(played&&button){
+        const urls=await worker.evaluate(async()=>Object.values(await chrome.storage.session.get(null)).filter(x=>x.page?.startsWith("https://x.com/NASA/status/1592772202289430528")).flatMap(v=>v.items||[]));
+        const source=urls.find(x=>new URL(x.url).hostname==="video.twimg.com"&&x.kind==="hls");
+        if(source)fs.writeFileSync(path.join(process.env.RUNNER_TEMP,"x-source.txt"),source.url);
+      }
+    }catch{console.log("X playback unavailable on this runner. No compatibility claim.");}
+  }finally{await ctx?.close();server.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

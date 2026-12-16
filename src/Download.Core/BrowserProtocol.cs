@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 namespace Download.Core;
-public sealed record BrowserRequest(int Version,string Action,string? Url=null,bool Stream=false);
+public sealed record BrowserRequest(int Version,string Action,string? Url=null,bool Stream=false,string? Filename=null);
 public sealed record BrowserReply(bool Ok,string Message);
 public static class BrowserProtocol
 {
@@ -9,7 +9,7 @@ public static class BrowserProtocol
     public const string PipeName="Lumen.Download.Browser.v1";
     const int MaxLength=16384;
     public static bool Valid(BrowserRequest? r)=>r is {Version:1}&&(r.Action=="ping"&&r.Url is null||
-        r.Action=="download"&&r.Url is {Length:>0 and <=8192}&&Uri.TryCreate(r.Url,UriKind.Absolute,out var uri)&&
+        r.Action is "download" or "intercept" && (r.Filename==null||r.Filename.Length<=255)&&r.Url is {Length:>0 and <=8192}&&Uri.TryCreate(r.Url,UriKind.Absolute,out var uri)&&
         uri.Scheme is "http" or "https"&&uri.UserInfo.Length==0);
     public static async Task<T?> Read<T>(Stream stream,CancellationToken token)
     {

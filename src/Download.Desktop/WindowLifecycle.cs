@@ -31,6 +31,7 @@ public sealed partial class MainWindow
         if(tray?.Available!=true)return;
         CloseProgressWindows();AppWindow.Hide();hidden=true;
     }
+    internal void RestoreInstance(){if(!closing)ShowMain();}
     void ShowMain()
     {
         AppWindow.Show();hidden=false;

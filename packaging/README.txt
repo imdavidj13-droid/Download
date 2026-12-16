@@ -5,5 +5,5 @@ the extension folder unpacked. The installer registers the native host. Keep Lum
 Firefox preview users can load firefox/manifest.json temporarily via about:debugging.
 Use the extension menu to enable interception and exclusions. Confirm requests
 in Lumen. Only download authorised content. The browser does not forward cookies.
-Profile and history stay under LocalAppData\Download for both distributions.
+Profile and history stay under LocalAppData\Download after uninstall.
 FFmpeg licence, matching source archive and build script are under licenses.

@@ -7,6 +7,14 @@ using Microsoft.UI.Xaml.Controls;
 namespace Download.Desktop;
 public sealed partial class MainWindow
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,out uint pid);
+    static bool TrustedClient(NamedPipeServerStream pipe)
+    {
+        if(!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out var pid))return false;
+        using var peer=System.Diagnostics.Process.GetProcessById(checked((int)pid));
+        return string.Equals(peer.MainModule?.FileName,Path.Combine(AppContext.BaseDirectory,"browser-host","Lumen.BrowserHost.exe"),StringComparison.OrdinalIgnoreCase);
+    }
     CancellationTokenSource? browserLifetime;
     bool browserPrompt;
     DateTimeOffset lastBrowserContact=DateTimeOffset.MinValue;
@@ -26,6 +34,7 @@ public sealed partial class MainWindow
             {
                 using var pipe=new NamedPipeServerStream(name,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(token);
+                if(!TrustedClient(pipe))continue;
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(5));
                 var request=await BrowserProtocol.Read<BrowserRequest>(pipe,deadline.Token);
@@ -33,8 +42,9 @@ public sealed partial class MainWindow
                 if(!BrowserProtocol.Valid(request))reply=new(false,"Invalid request.");
                 else
                 {
+                    if(request!.Action=="intercept")deadline.CancelAfter(TimeSpan.FromSeconds(90));
                     var response=new TaskCompletionSource<BrowserReply>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    if(!DispatcherQueue.TryEnqueue(()=>{if(deadline.IsCancellationRequested)return;try{response.TrySetResult(ReceiveBrowser(request!));}catch{response.TrySetResult(new(false,"Desktop unavailable."));}}))
+                    if(!DispatcherQueue.TryEnqueue(async ()=>{if(deadline.IsCancellationRequested)return;try{response.TrySetResult(await ReceiveBrowser(request!,deadline.Token));}catch{response.TrySetResult(new(false,"Desktop unavailable."));}}))
                         reply=new(false,"Desktop unavailable.");
                     else reply=await response.Task.WaitAsync(deadline.Token);
                 }
@@ -44,7 +54,7 @@ public sealed partial class MainWindow
             catch{try{await Task.Delay(150,token);}catch(OperationCanceledException){break;}}
         }
     }
-    BrowserReply ReceiveBrowser(BrowserRequest request)
+    async Task<BrowserReply> ReceiveBrowser(BrowserRequest request,CancellationToken token)
     {
         if(closing||exitInProgress||!preferences.Current.BrowserIntegration)return new(false,"Browser integration is disabled.");
         lastBrowserContact=DateTimeOffset.UtcNow;
@@ -52,6 +62,16 @@ public sealed partial class MainWindow
         if(request.Action=="ping")return new(true,"Connected to Lumen.");
         if(browserPrompt)return new(false,"Another browser request is awaiting confirmation.");
         browserPrompt=true;
+        if(request.Action=="intercept")
+        {
+            try
+            {
+                ShowMain();
+                bool accepted=await AddUrl(request.Url,false,request.Filename,token);
+                return new(accepted,accepted?"Queued in Lumen.":"Continue in browser.");
+            }
+            finally{browserPrompt=false;}
+        }
         _=ConfirmBrowserDownload(request.Url!,request.Stream);
         return new(true,"Request sent. Confirm the download in Lumen.");
     }

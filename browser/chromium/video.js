@@ -1,7 +1,7 @@
 // Direct media and document-scoped network candidates. No protected media extraction.
 (()=>{
   const known=new Map(), protectedPlayers=new WeakSet();
-  let enabled=false,excluded=[],network=true,candidates=[],scheduled=false,menu=null,loading=false;
+  let types=[],enabled=false,excluded=[],network=true,candidates=[],scheduled=false,menu=null,loading=false;
   const root=document.createElement("div");root.style.cssText="position:fixed;inset:0;pointer-events:none;z-index:2147483646";
   const shadow=root.attachShadow({mode:"closed"});
   const style=document.createElement("style");
@@ -11,9 +11,9 @@
   function direct(v){
     if(protectedVideo(v))return null;
     const u=LumenMedia.safeUrl(v.currentSrc||v.src||"");
-    if(!u)return null;
+    if(!u||excluded.some(h=>u.hostname===h||u.hostname.endsWith("."+h))||types.includes(/\.([a-z0-9]+)$/i.exec(u.pathname)?.[1]?.toLowerCase()))return null;
     const kind=LumenMedia.classify(u.href,[],"media");
-    return kind?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format),network:false}:null;
+    return kind?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format)+(v.videoHeight&&kind.kind==="direct"?" · "+v.videoWidth+"×"+v.videoHeight:""),network:false}:null;
   }
   function excludedHere(){return excluded.some(h=>location.hostname===h||location.hostname.endsWith("."+h));}
   function closeMenu(){menu?.remove();menu=null;}
@@ -27,8 +27,8 @@
   function canOfferNetwork(v){
     // Network candidates identify the page, not a specific video. Only display
     // this entry point if there is one visible, playing, unprotected player.
-    if(!network||!candidates.length||protectedVideo(v)||v.paused||v.ended)return false;
-    const playing=[...document.querySelectorAll("video")].filter(x=>visible(x)&&!x.paused&&!x.ended);
+    if(direct(v)||!network||!candidates.length||protectedVideo(v)||v.paused||v.ended)return false;
+    const playing=[...document.querySelectorAll("video")].filter(x=>visible(x)&&!x.paused&&!x.ended&&!direct(x));
     return playing.length===1&&playing[0]===v;
   }
   function sources(v){
@@ -43,7 +43,7 @@
     const list=sources(video);if(!list.length)return;
     const panel=document.createElement("div");panel.className="menu";
     const title=document.createElement("strong");title.textContent="Download with Lumen";panel.append(title);
-    const hint=document.createElement("p");hint.textContent="Direct sources and detected page media. Choose the correct file.";panel.append(hint);
+    const hint=document.createElement("p");hint.textContent="Choose a source. Page sources may belong to another player.";panel.append(hint);
     for(const item of list){
       const control=document.createElement("button");control.type="button";
       control.textContent=item.format+" · "+item.name+(item.network?" (page source)":"");
@@ -80,8 +80,8 @@
     }
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
-  function updateSettings(s){enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];schedule();fetchCandidates();}
-  const defaults={videoButton:true,networkDetection:true,excludedHosts:[]};
+  function updateSettings(s){types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];schedule();fetchCandidates();}
+  const defaults={videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[]};
   chrome.storage.local.get(defaults).then(updateSettings);
   chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local")chrome.storage.local.get(defaults).then(updateSettings);});
   chrome.runtime.onMessage.addListener(message=>{if(message?.action==="mediaChanged")fetchCandidates();});

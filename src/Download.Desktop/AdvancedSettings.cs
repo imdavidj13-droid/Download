@@ -49,7 +49,7 @@ public sealed partial class MainWindow
         var audioOnly=new CheckBox{Content="Prefer M4A audio",IsChecked=original.AudioDefault};
         var copyAudio=new CheckBox{Content="Copy original audio (disable for AAC conversion)",IsChecked=original.CopyAudio};
         Page("Video and audio",ffmpeg,height,audioOnly,copyAudio,Info("Lumen downloads clear on-demand streams locally. Choose MP4 video or M4A audio when adding a stream. Completed parts are checked on resume."));
-        Page("Browser integration",browser,Info(BrowserStatus()),Info("Chrome and Edge development extensions require local native-host registration. Browser requests require desktop confirmation. Direct media sources can be detected automatically. Browser-specific detection preferences and exclusions are configured in the extension. Automatic interception is not enabled yet."));
+        Page("Browser integration",browser,Info(BrowserStatus()),Info("Enable browser download interception, video detection and exclusions in each installed extension. Browser requests require desktop confirmation."));
 
         Page("Categories",Info("Automatic routing uses built-in file extension categories. Custom categories and paths are planned."));
         Page("Queues and scheduler",Info("The concurrency limit applies to active HTTP downloads. Use Scheduler to set a queued download’s priority and earliest start time. Schedules run while Lumen is open."));
