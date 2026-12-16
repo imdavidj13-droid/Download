@@ -17,10 +17,17 @@ jobs:
         run: dotnet run --project tests/Download.Smoke/Download.Smoke.csproj -c Release
       - name: Publish self-contained x64 preview
         run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o artifacts/Download
+      - name: Publish native browser host
+        run: dotnet publish src/Download.BrowserHost/Download.BrowserHost.csproj -c Release -r win-x64 --self-contained true -o artifacts/Download/browser-host
+      - name: Include browser extension and registration script
+        shell: pwsh
+        run: |
+          Copy-Item browser/chromium artifacts/Download/extension -Recurse
+          Copy-Item browser/register-chromium.ps1 artifacts/Download/register-chromium.ps1
       - name: Check executable and bundled themes
         shell: pwsh
         run: |
-          foreach ($file in @('Download.exe','themes/builtin/dark.json','themes/builtin/light.json')) {
+          foreach ($file in @('Download.exe','browser-host/Lumen.BrowserHost.exe','extension/manifest.json','themes/builtin/dark.json','themes/builtin/light.json')) {
             if (-not (Test-Path (Join-Path 'artifacts/Download' $file))) { throw "Missing $file" }
           }
       - uses: actions/upload-artifact@v4
