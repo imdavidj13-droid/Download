@@ -1,0 +1,34 @@
+name: Publish verified Lumen preview 94
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-preview-94.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 311ba2adee60389102202a4943c4a1ee0c753320
+      TAG: v0.6.94
+    steps:
+      - name: Verify original CI result and installer bundle
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49730601342 | jq -e --arg sha "$TARGET" '.head_sha==$sha and .conclusion=="success" and .run_number==94'
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/16967539580/zip > bundle.zip
+          echo "ad0fdae3d7140ab0720369b46d1e65ee866ce28f53a2b1314826217e7eb9b285  bundle.zip" | sha256sum -c -
+          unzip bundle.zip
+          sha256sum -c SHA256SUMS.txt
+          grep -F "$TARGET" ReleaseNotes.txt
+      - name: Publish original binaries and check release downloads
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          gh release create "$TAG" --target "$TARGET" --prerelease --title "Lumen 0.6.94 • Redesigned Windows preview" --notes-file ReleaseNotes.txt LumenSetup.exe Lumen-Windows-x64.7z SHA256SUMS.txt ReleaseNotes.txt
+          gh release view "$TAG" --json assets --jq '.assets[].url'
+          gh release download "$TAG" --dir check
+          cd check
+          sha256sum -c ../SHA256SUMS.txt
