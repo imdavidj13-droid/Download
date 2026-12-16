@@ -87,7 +87,7 @@ public sealed partial class MainWindow : Window
         Content=root;Refresh();
     }
     void SetFilter(string value){filter=value;Refresh();}
-    IEnumerable<DownloadItem> Visible()
+    IEnumerable<DownloadItem> VisibleItems()
     {
         var subset=items.Where(i=>(filter=="All downloads"||i.Category==filter||i.State.ToString()==filter)&&i.Name.Contains(search,StringComparison.OrdinalIgnoreCase));
         Func<DownloadItem,IComparable> key=sort switch {"Size"=>i=>i.Bytes,"Progress"=>i=>i.Progress,"Status"=>i=>i.State.ToString(),_=>i=>i.Name};
@@ -107,18 +107,18 @@ public sealed partial class MainWindow : Window
             var header=TableGrid();
             foreach(var (label,col) in new[]{("Name",0),("Size",1),("Progress",2),("Speed",3),("Time left",4),("Status",5)})
             {
-                var title=label;UIElement control=label is "Speed" or "Time left"?T(label,"mutedText",12):Action(label+(sort==label?(ascending?" ↑":" ↓"):""),()=>{if(sort==title)ascending=!ascending;else{sort=title;ascending=true;}Refresh();});
+                var title=label;FrameworkElement control=label is "Speed" or "Time left"?T(label,"mutedText",12):Action(label+(sort==label?(ascending?" ↑":" ↓"):""),()=>{if(sort==title)ascending=!ascending;else{sort=title;ascending=true;}Refresh();});
                 Grid.SetColumn(control,col);header.Children.Add(control);
             }rows.Children.Add(header);
         }
-        foreach(var item in Visible())
+        foreach(var item in VisibleItems())
         {
             var row=cards?new Grid{Padding=new Thickness(10),MinHeight=70}:TableGrid();
             if(cards)
             {
                 var content=new StackPanel{Spacing=5};content.Children.Add(T(item.Name));content.Children.Add(T($"{item.Size} · {item.State} · {item.Progress}% · {item.Speed}","mutedText"));content.Children.Add(Progress(item));row.Children.Add(content);
             }else{
-                var values=new UIElement[]{T(item.Name),T(item.Size),Progress(item),T(item.Speed,"mutedText"),T(item.Remaining,"mutedText"),T(item.State.ToString(),item.State==TransferState.Completed?"success":item.State==TransferState.Paused?"warning":"text",12)};
+                var values=new FrameworkElement[]{T(item.Name),T(item.Size),Progress(item),T(item.Speed,"mutedText"),T(item.Remaining,"mutedText"),T(item.State.ToString(),item.State==TransferState.Completed?"success":item.State==TransferState.Paused?"warning":"text",12)};
                 for(int i=0;i<values.Length;i++){Grid.SetColumn(values[i],i);row.Children.Add(values[i]);}
             }
             var button=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(0),Background=B(item==selected?"selection":"surface"),Foreground=B("text"),BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(cards?theme.Current.CornerRadius:0)};
@@ -143,7 +143,7 @@ public sealed partial class MainWindow : Window
         foreach(var w in new[]{220,75,105,80,70,92})g.ColumnDefinitions.Add(new(){Width=new GridLength(w,w==220?GridUnitType.Star:GridUnitType.Pixel)});
         return g;
     }
-    UIElement Progress(DownloadItem i)
+    FrameworkElement Progress(DownloadItem i)
     {
         var panel=Horizontal(5);
         panel.Children.Add(new ProgressBar{Minimum=0,Maximum=100,Value=i.Progress,Width=62,Foreground=B("accent"),Background=B("progressTrack"),VerticalAlignment=VerticalAlignment.Center});
