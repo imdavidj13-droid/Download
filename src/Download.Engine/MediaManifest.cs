@@ -8,6 +8,7 @@ namespace Download.Engine;
 public sealed record MediaTrack(Uri Source, bool Playlist, Func<Uri[]> Parts, double? Seconds=null);
 public sealed record MediaChoice(int Height, long Rate, MediaTrack Video, MediaTrack? Audio)
 {
+    public bool ExpectedAudio {get;init;}
     public long AudioRate {get;init;}
     public long AverageRate {get;init;}
     public string Label => (Height > 0 ? $"{Height}p" : "Source") + (Rate > 0 ? $" · {Rate/1000} kb/s" : "");
@@ -96,6 +97,7 @@ public static class MediaManifest
         var parts=new List<Uri>();
         double seconds=0;
         var audio=new Dictionary<string,MediaTrack>();
+        var declaredAudio=new HashSet<string>();
         MediaTrack Playlist(string path)=>new(Resolve(source,path),true,()=>throw new InvalidOperationException());
         foreach(var line in lines)
         {
@@ -105,8 +107,9 @@ public static class MediaManifest
                 throw new NotSupportedException("Unsupported HLS ranges, gaps or discontinuities.");
             if(!line.StartsWith("#EXT-X-MEDIA:"))continue;
             var fields=line.Split(':',2)[1];
-            if(Attr(fields,"TYPE")!="AUDIO" || Attr(fields,"URI")=="")continue;
-            var group=Attr(fields,"GROUP-ID");
+            if(Attr(fields,"TYPE")!="AUDIO")continue;
+            var group=Attr(fields,"GROUP-ID");declaredAudio.Add(group);
+            if(Attr(fields,"URI")=="")continue;
             if(!audio.ContainsKey(group)||Attr(fields,"DEFAULT")=="YES")audio[group]=Playlist(Attr(fields,"URI"));
         }
         for(int i=0;i<lines.Length;i++)
@@ -121,7 +124,10 @@ public static class MediaManifest
                 var codecs=Attr(fields,"CODECS");
                 if(height==0&&codecs!=""&&codecs.Split(',').All(codec=>codec.StartsWith("mp4a")||codec is "ac-3" or "ec-3" or "opus"))continue;
                 long.TryParse(Attr(fields,"AVERAGE-BANDWIDTH"),out var averageRate);
-                choices.Add(new MediaChoice(height,rate,Playlist(lines[i]),audio.GetValueOrDefault(Attr(fields,"AUDIO"))){AverageRate=averageRate});
+                var group=Attr(fields,"AUDIO");
+                if(group!=""&&!declaredAudio.Contains(group))continue;
+                bool expected=group!=""||codecs.Split(',').Any(c=>c.StartsWith("mp4a",StringComparison.OrdinalIgnoreCase)||c is "ac-3" or "ec-3" or "opus" or "flac");
+                choices.Add(new MediaChoice(height,rate,Playlist(lines[i]),audio.GetValueOrDefault(group)){AverageRate=averageRate,ExpectedAudio=expected});
             }
             else if(line.StartsWith("#EXTINF:")&&double.TryParse(line[8..].Split(',')[0],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var length)&&double.IsFinite(length)&&length>0)
                 seconds+=length;
@@ -215,6 +221,6 @@ public static class MediaManifest
             if(!sound)videos.Add(new(height,rate,track,null));
             else if(rate>audioRate){audio=track;audioRate=rate;}
         }
-        return videos.Select(v=>v with{Audio=audio,AudioRate=Math.Max(0,audioRate)}).ToList();
+        return videos.Select(v=>v with{Audio=audio,AudioRate=Math.Max(0,audioRate),ExpectedAudio=audio!=null}).ToList();
     }
 }
