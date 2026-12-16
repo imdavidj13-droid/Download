@@ -22,6 +22,8 @@ jobs:
         run: |
           Get-Content browser/chromium/manifest.json -Raw | ConvertFrom-Json | Out-Null
           foreach ($file in (Get-ChildItem browser/chromium/*.js)) { node --check $file.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+      - name: Test media source detection
+        run: node tests/browser/media-detector.test.cjs
       - name: Publish native browser host
         run: dotnet publish src/Download.BrowserHost/Download.BrowserHost.csproj -c Release -r win-x64 --self-contained true -o artifacts/Download/browser-host
       - name: Include browser extension and registration script
