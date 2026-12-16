@@ -61,7 +61,7 @@ public sealed partial class MainWindow
             var hover=(SolidColorBrush)button.Resources["ButtonBackgroundPointerOver"];
             var pressed=(SolidColorBrush)button.Resources["ButtonBackgroundPressed"];
             var accent=B("accent").Color;
-            if(hover.Color==accent||pressed.Color==hover.Color||hover.Color==Windows.UI.Colors.White)
+            if(hover.Color==accent||pressed.Color==hover.Color||hover.Color==Windows.UI.Color.FromArgb(255,255,255,255))
                 throw new Exception("Invalid accent button states in "+basis);
             if(!VisualStateManager.GoToState(button,"PointerOver",false))throw new Exception("Button hover state unavailable.");
             await Snapshot(panel,"Lumen-Button-Hover-"+basis);
