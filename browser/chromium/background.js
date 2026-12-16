@@ -28,7 +28,12 @@ chrome.contextMenus.onClicked.addListener(async info=>{
 });
 function navigation(d){
   if(d.tabId<0)return;
-  ordered(()=>put(d.tabId,d.frameId,{documentId:d.documentId||null,page:d.url,items:[]})).catch(()=>{});
+  ordered(async()=>{
+    const prior=await read(d.tabId,d.frameId);
+    const preserve=!!d.documentId&&prior?.documentId===d.documentId&&
+      xPage(prior.page)&&xPage(d.url)&&safeUrl(prior.page).origin===safeUrl(d.url).origin;
+    await put(d.tabId,d.frameId,{documentId:d.documentId||null,page:d.url,items:preserve?prior.items:[]});
+  }).catch(()=>{});
 }
 chrome.webNavigation.onCommitted.addListener(navigation);
 async function clearTabs(...tabs){
@@ -37,7 +42,21 @@ async function clearTabs(...tabs){
 }
 chrome.tabs.onRemoved.addListener(tab=>ordered(()=>clearTabs(tab)).catch(()=>{}));
 chrome.tabs.onReplaced.addListener((added,removed)=>ordered(()=>clearTabs(added,removed)).catch(()=>{}));
-function sameUrl(a,b){return safeUrl(a)?.href.split("#")[0]===safeUrl(b)?.href.split("#")[0];}
+function sameUrl(a,b){
+  const first=safeUrl(a),second=safeUrl(b);
+  return !!first&&!!second&&first.href.split("#")[0]===second.href.split("#")[0];
+}
+const xHosts=new Set(["x.com","twitter.com","www.x.com","www.twitter.com"]);
+function xPage(value){return xHosts.has(safeUrl(value)?.hostname);}
+function currentPage(frame,sender){
+  if(!currentDocument(frame,sender.documentId))return false;
+  if(sameUrl(frame.url,sender.url))return true;
+  // A History API navigation can change the URL without replacing the
+  // content-script document. Accept that mismatch only with matching,
+  // explicit document IDs and the same X origin.
+  return !!frame.documentId&&frame.documentId===sender.documentId&&
+    xPage(frame.url)&&xPage(sender.url)&&safeUrl(frame.url).origin===safeUrl(sender.url).origin;
+}
 async function frameFor(tab,frameId){
   return chrome.webNavigation.getFrame({tabId:tab,frameId}).catch(()=>null);
 }
@@ -77,11 +96,11 @@ async function candidates(sender){
   if(!settings.videoButton||!settings.networkDetection||!sender.tab||excluded(sender.url,settings.excludedHosts)||
      (sender.tab.url&&excluded(sender.tab.url,settings.excludedHosts)))return [];
   const frame=await frameFor(sender.tab.id,sender.frameId);
-  if(!currentDocument(frame,sender.documentId)||!sameUrl(frame.url,sender.url))return [];
+  if(!currentPage(frame,sender)||excluded(frame.url,settings.excludedHosts))return [];
   const cache=await read(sender.tab.id,sender.frameId);
   if(!cache||cache.documentId!==(frame.documentId||null))return [];
   return cache.items.filter(x=>Date.now()-x.seen<TTL&&!blocked(x.url,settings)&&
-    (sameUrl(x.page,frame.url)||LumenMedia.xMediaKey?.(x.url)));
+    (sameUrl(x.page,frame.url)||xPage(x.page)&&xPage(frame.url)&&safeUrl(x.page).origin===safeUrl(frame.url).origin&&LumenMedia.xMediaKey?.(x.url)));
 }
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if(sender.id!==chrome.runtime.id)return false;
@@ -108,18 +127,20 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       if(!settings.videoButton||blocked(message.url,settings)||excluded(sender.url,settings.excludedHosts)||
          (sender.tab.url&&excluded(sender.tab.url,settings.excludedHosts)))return failure("Video detection disabled on this site.");
       let source;
+      const frame=await frameFor(sender.tab.id,sender.frameId);
+      if(!currentPage(frame,sender)||excluded(frame.url,settings.excludedHosts))
+        return failure("The browser page changed. Reopen the video menu.");
       if(message.network===true){
         const list=await ordered(()=>candidates(sender));
         source=list.find(x=>x.url===message.url);
       }
-      else if(message.timing===true){
-        const frame=await frameFor(sender.tab.id,sender.frameId);
-        if(settings.networkDetection&&LumenMedia.xMediaKey(message.url)&&
-           currentDocument(frame,sender.documentId)&&sameUrl(frame.url,sender.url)&&
-           ["x.com","twitter.com","www.x.com","www.twitter.com"].includes(safeUrl(frame.url)?.hostname))
+      // The content script can independently observe the identical URL in
+      // Resource Timing. Preserve that provenance if the network cache rotates.
+      if(!source&&message.timing===true){
+        if(settings.networkDetection&&xPage(frame.url)&&LumenMedia.isXVideoSource(message.url))
           source=classify(message.url,[],"xmlhttprequest");
       }
-      else source=classify(message.url,[],"media");
+      if(!source&&message.network!==true&&message.timing!==true)source=classify(message.url,[],"media");
       if(!source)return failure("This source is no longer available.");
       const stream=source.kind!=="direct";
       if(message.action==="inspect"&&!stream)return failure("This video is a direct file.");
