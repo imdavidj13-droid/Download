@@ -89,8 +89,8 @@
     }
     return parts.join(" · ");
   }
-  function ask(action,item,quality){
-    return chrome.runtime.sendMessage({action,url:item.url,network:item.network,timing:item.timing,quality});
+  function ask(action,item,quality,filename){
+    return chrome.runtime.sendMessage({action,url:item.url,network:item.network,timing:item.timing,quality,filename});
   }
   async function resolveFamily(group,manifests){
     try{
@@ -130,7 +130,8 @@
     const rows=[], seen=new Map();
     let failure="", masterLoaded=false;
     const depth=item=>new URL(item.url).pathname.split("/").length;
-    const ordered=list.slice().sort((a,b)=>Number(a.kind==="direct")-Number(b.kind==="direct")||depth(a)-depth(b));
+    const master=item=>/master/i.test(new URL(item.url).pathname)?0:1;
+    const ordered=list.slice().sort((a,b)=>Number(a.kind==="direct")-Number(b.kind==="direct")||master(a)-master(b)||depth(a)-depth(b));
     for(const item of ordered.slice(0,8)){
       if(menu!==panel)return;
       if(item.kind==="direct"){
@@ -139,7 +140,7 @@
         rows.push({item,height,format:item.format,detail:metadata(video.duration,item.bytes,false)});
         continue;
       }
-      if(masterLoaded&&item.kind==="hls")continue;
+      if(masterLoaded&&item.kind==="hls"&&master(item)!==0)continue;
       try{
         const reply=item.qualities?{ok:true,qualities:item.qualities}:await ask("inspect",item);
         if(!reply?.ok)failure=reply?.message||"No supported stream was found.";
@@ -150,7 +151,7 @@
           const row={item,quality,height:quality.height,format:"MP4",detail:metadata(quality.seconds??video.duration,quality.estimatedBytes,true)};
           const prior=seen.get(id);
           if(prior!=null){
-            if(quality.height>rows[prior].height)rows[prior]=row;
+            if((quality.audioKey&&!rows[prior].quality?.audioKey)||(!rows[prior].quality?.audioKey&&quality.height>rows[prior].height))rows[prior]=row;
             continue;
           }
           if(id)seen.set(id,rows.length);
@@ -165,11 +166,14 @@
     for(const row of rows){
       const control=document.createElement("button");
       control.type="button";
-      control.textContent=(row.height?row.height+"p":"Original quality")+" · "+row.format+(row.detail?" · "+row.detail:"");
+      control.textContent=(row.height?row.height+"p":"Original quality")+" · "+row.format+(row.quality?.rate?" · "+Math.round(row.quality.rate/1000)+" kbps":"")+(row.detail?" · "+row.detail:"");
       control.addEventListener("click",async event=>{
         if(!event.isTrusted||protectedVideo(video)||!sources(video).some(s=>s.url===row.item.url))return;
         control.disabled=true;
-        try{const reply=await ask("download",row.item,row.quality);hint.textContent=reply?.message||"No response.";}
+        try{const article=video.closest("article");
+          const post=article?.querySelector('[data-testid="tweetText"]')?.textContent?.trim();
+          const filename=(post||(!xSite?document.title:"")||"Video").slice(0,120)+(row.format==="MP4"?".mp4":row.format==="WebM"?".webm":row.format==="MOV"?".mov":".ogv");
+          const reply=await ask("download",row.item,row.quality,filename);hint.textContent=reply?.message||"No response.";}
         catch{hint.textContent="Lumen unavailable.";}
         finally{control.disabled=false;}
       });
