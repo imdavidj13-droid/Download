@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "download.dark",
-  "name": "Download Dark",
+  "name": "Lumen Dark",
   "base": "dark",
   "palette": {
     "window": "#141824",
