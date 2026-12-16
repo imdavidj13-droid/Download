@@ -17,6 +17,11 @@ jobs:
         run: dotnet run --project tests/Download.Smoke/Download.Smoke.csproj -c Release
       - name: Publish self-contained x64 preview
         run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o artifacts/Download
+      - name: Validate Chromium extension scripts
+        shell: pwsh
+        run: |
+          Get-Content browser/chromium/manifest.json -Raw | ConvertFrom-Json | Out-Null
+          foreach ($file in (Get-ChildItem browser/chromium/*.js)) { node --check $file.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
       - name: Publish native browser host
         run: dotnet publish src/Download.BrowserHost/Download.BrowserHost.csproj -c Release -r win-x64 --self-contained true -o artifacts/Download/browser-host
       - name: Include browser extension and registration script
