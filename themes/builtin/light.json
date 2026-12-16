@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "download.light",
+  "name": "Download Light",
+  "base": "light",
+  "palette": {
+    "window": "#F5F5FA",
+    "surface": "#FFFFFF",
+    "raised": "#F0EFF6",
+    "border": "#DADBE4",
+    "text": "#20212B",
+    "mutedText": "#575B6D",
+    "accent": "#6735D5",
+    "onAccent": "#FFFFFF",
+    "selection": "#EDE6FC",
+    "success": "#137B43",
+    "warning": "#925A00",
+    "error": "#B42335",
+    "progressTrack": "#DCDCE7"
+  },
+  "metrics": {
+    "density": "compact",
+    "cornerRadius": 6,
+    "fontSize": 14
+  },
+  "shell": {
+    "sidebarVisible": true,
+    "inspectorVisible": true,
+    "defaultView": "table"
+  }
+}
