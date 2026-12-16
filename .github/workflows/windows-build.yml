@@ -64,6 +64,11 @@ jobs:
         run: dotnet run --project tests/Download.Smoke/Download.Smoke.csproj -c Release
       - name: Publish self-contained x64 preview
         run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:Version=0.6.${{ github.run_number }} -o artifacts/Download
+      - name: Verify desktop launch and queue before packaging
+        run: |
+          ./packaging/check-desktop.ps1 -Target (Resolve-Path artifacts/Download).Path
+          if ($LASTEXITCODE) { throw "Desktop test failed" }
+          Move-Item "$env:LOCALAPPDATA\Download" "$env:RUNNER_TEMP\desktop-check"
       - name: Validate Chromium extension scripts
         shell: pwsh
         run: |

@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
         showSidebar = preferences.Current.ShowSidebar;
         cards = preferences.Current.Cards;
         RestoreHistory();
+        App.Trace($"Restored {items.Count} jobs, {historyError}");
         Closed += (_,_) => { closing=true; queueTimer?.Stop(); foreach(var run in running.Values) run.Cancel(); SaveHistory(); };
         selected = items.FirstOrDefault();
         BuildShell();

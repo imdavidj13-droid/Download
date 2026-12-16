@@ -21,7 +21,7 @@ static class BackgroundSmoke
         listener.Start();
         var url=$"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/test.bin";
         var destination=Path.Combine(data,"background.bin");
-        var options=new DownloadSettings{ConnectionsPerFile=1,ShowProgressOnStart=false,StartMinimized=true,IdleTimeoutSeconds=150,CloseToTray=true,NotifyCompleted=false};
+        var options=new DownloadSettings{UseSystemProxy=false,ConnectionsPerFile=1,ShowProgressOnStart=false,StartMinimized=true,IdleTimeoutSeconds=150,CloseToTray=true,NotifyCompleted=false};
         store.Save(options);
         history.Save([new DownloadItem("test.bin","Other","Unknown",0,"","",TransferState.Queued,url){StartRequested=true,Destination=destination}]);
         using var process=Process.Start(executable,"--startup")!;
@@ -44,7 +44,17 @@ static class BackgroundSmoke
         }
         try
         {
-            using var peer=await listener.AcceptTcpClientAsync(token);
+            var connecting=listener.AcceptTcpClientAsync(token).AsTask();
+            var exited=process.WaitForExitAsync(token);
+            await Task.WhenAny(connecting,exited,Task.Delay(25000,token));
+            if(process.HasExited)throw new Exception($"Desktop exited before download: 0x{process.ExitCode:X8}");
+            if(!connecting.IsCompleted)
+            {
+                Console.WriteLine($"Window {process.MainWindowHandle}, tray session {process.SessionId}");
+                foreach(var item in new DownloadHistory(data).Load())Console.WriteLine($"Saved job {item.State} {item.Error}");
+                throw new Exception("Transfer did not start within 25 seconds.");
+            }
+            using var peer=await connecting;
             using var stream=peer.GetStream();
             using var reader=new StreamReader(stream);
             while(await reader.ReadLineAsync(token) is {Length:>0}){}

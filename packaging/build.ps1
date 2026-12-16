@@ -46,8 +46,7 @@ foreach($pass in 1,2){
     if($hostInfo.path -ne "$target\browser-host\Lumen.BrowserHost.exe"){throw 'Host path mismatch'}
   }
 }
-dotnet run --no-build --project tests/Download.Smoke/Download.Smoke.csproj -c Release -- --background-ci "$target\Download.exe"
-if($LASTEXITCODE){throw "Background operation failed"}
+./packaging/check-desktop.ps1 -Target $target
 $desktop=Start-Process "$target\Download.exe" -PassThru
 try{
   for($i=0;$i -lt 30;$i++){
