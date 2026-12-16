@@ -34,7 +34,7 @@ public sealed partial class MainWindow
                 else
                 {
                     var response=new TaskCompletionSource<BrowserReply>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    if(!DispatcherQueue.TryEnqueue(()=>{try{response.TrySetResult(ReceiveBrowser(request!));}catch{response.TrySetResult(new(false,"Desktop unavailable."));}}))
+                    if(!DispatcherQueue.TryEnqueue(()=>{if(deadline.IsCancellationRequested)return;try{response.TrySetResult(ReceiveBrowser(request!));}catch{response.TrySetResult(new(false,"Desktop unavailable."));}}))
                         reply=new(false,"Desktop unavailable.");
                     else reply=await response.Task.WaitAsync(deadline.Token);
                 }
@@ -48,6 +48,7 @@ public sealed partial class MainWindow
     {
         if(closing||exitInProgress||!preferences.Current.BrowserIntegration)return new(false,"Browser integration is disabled.");
         lastBrowserContact=DateTimeOffset.UtcNow;
+        if(!hidden)Refresh();
         if(request.Action=="ping")return new(true,"Connected to Lumen.");
         if(browserPrompt)return new(false,"Another browser request is awaiting confirmation.");
         browserPrompt=true;
