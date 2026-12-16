@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace Download.Desktop;
 public sealed partial class MainWindow
 {
+    readonly HashSet<Guid> browserProgressJobs=new();
     readonly Dictionary<Guid,HttpTransfer> transfers=new();
     readonly Dictionary<Guid,CancellationTokenSource> running=new();
     readonly Dictionary<Guid,TransferState> requestedStops=new();
@@ -155,7 +156,7 @@ public sealed partial class MainWindow
             return QueueDownload(uri,name,media,customFolder,null,immediate.IsChecked==true,deadline);
         }catch(Exception e){await Notice("Could not add download",e.Message);return false;}
     }
-    bool QueueDownload(Uri uri,string name,MediaSelection? media,string? customFolder,string? customCategory,bool start,CancellationToken deadline)
+    bool QueueDownload(Uri uri,string name,MediaSelection? media,string? customFolder,string? customCategory,bool start,CancellationToken deadline,bool fromBrowser=false)
     {
         deadline.ThrowIfCancellationRequested();
         if(closing)throw new InvalidOperationException("Lumen is closing.");
@@ -178,6 +179,7 @@ public sealed partial class MainWindow
             throw new IOException("Local history is unavailable. The transfer was not started.");
         }
         selected=item;filter="All downloads";
+        if(fromBrowser&&start)browserProgressJobs.Add(item.Id);
         if(!hidden)Refresh();else UpdateTray();
         Pump();return true;
     }
@@ -225,7 +227,8 @@ public sealed partial class MainWindow
         var settings=preferences.Current;
         if(items.First(x=>x.Id==id).LimitKiB is int cap)settings=settings with{SpeedLimitKiB=cap};
         Update(id,i=>i with{State=TransferState.Downloading,Error=null,StartRequested=false});
-        if(settings.ShowProgressOnStart&&!hidden)ShowProgress(id);
+        var fromBrowser=browserProgressJobs.Remove(id);
+        if(settings.ShowProgressOnStart&&(!hidden||fromBrowser))ShowProgress(id);
         try
         {
             void Report(TransferProgress p)=>DispatcherQueue.TryEnqueue(()=>
