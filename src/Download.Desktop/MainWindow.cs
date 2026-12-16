@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
         Closed += (_,_) => { closing=true; queueTimer?.Stop(); foreach(var run in running.Values) run.Cancel(); SaveHistory(); };
         selected = items.FirstOrDefault();
         BuildShell();
+        InitializeLifecycle();
         InitializeQueueTimer();
     }
     SolidColorBrush B(string token) => theme.Brush(token);
@@ -53,7 +54,7 @@ public sealed partial class MainWindow : Window
         var top = new StackPanel { Spacing=8, Padding=new Thickness(12) };
         var toolbar = new CommandBar { Background=B("surface"), DefaultLabelPosition=CommandBarDefaultLabelPosition.Right };
         void Cmd(string label, Action action) { var b = new AppBarButton { Label=label, Foreground=B("text") }; b.Click+=(_,_)=>action(); toolbar.PrimaryCommands.Add(b); }
-        Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; SaveHistory(); Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Scheduler",()=>_ = QueueSettings()); Cmd("Queues",()=>{SetFilter("Queued");_ = QueueSettings();});
+        Cmd("+ Add URL",()=>_ = AddUrl()); Cmd("Resume",()=>ChangeState(TransferState.Downloading)); Cmd("Pause",()=>ChangeState(TransferState.Paused)); Cmd("Stop",()=>ChangeState(TransferState.Stopped)); Cmd("Delete",DeleteSelected); Cmd("Clear completed",()=>{foreach(var i in items.Where(i=>i.State==TransferState.Completed).ToArray()) transfers.Remove(i.Id); items.RemoveAll(i=>i.State==TransferState.Completed); selected=null; SaveHistory(); Refresh();}); Cmd("Options",()=>_ = AdvancedSettings()); Cmd("Progress",()=>{if(selected is not null)ShowProgress(selected.Id);}); Cmd("Exit",()=>_ = ExitGracefully()); Cmd("Scheduler",()=>_ = QueueSettings()); Cmd("Queues",()=>{SetFilter("Queued");_ = QueueSettings();});
         var bar = new Grid();
         bar.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         bar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -124,7 +125,7 @@ public sealed partial class MainWindow : Window
                 for(int i=0;i<values.Length;i++){Grid.SetColumn(values[i],i);row.Children.Add(values[i]);}
             }
             var button=new Button{Content=row,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(0),Background=B(item==selected?"selection":"surface"),Foreground=B("text"),BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(cards?theme.Current.CornerRadius:0)};
-            AutomationProperties.SetName(button,item.Name);button.Click+=(_,_)=>{selected=item;Refresh();};rows.Children.Add(button);
+            AutomationProperties.SetName(button,item.Name);button.Click+=(_,_)=>{selected=item;Refresh();};button.DoubleTapped+=(_,_)=>ShowProgress(item.Id);rows.Children.Add(button);
         }
         details.Children.Clear();details.Children.Add(T("File details","text",18));
         if(selected is { } s)
@@ -137,6 +138,7 @@ public sealed partial class MainWindow : Window
             if(s.Error is not null) details.Children.Add(new TextBlock{Text=s.Error,TextWrapping=TextWrapping.Wrap,Foreground=B("error")});
             details.Children.Add(T("Media preview not connected","mutedText",12));
         }else details.Children.Add(T("Select a download","mutedText"));
+        UpdateTray();
         status.Text=historyError??$"Browser integration: not connected   |   HTTP preview   |   {items.Count(i=>i.State==TransferState.Downloading)} active   ·   {items.Count(i=>i.State==TransferState.Completed)} completed";
     }
     Grid TableGrid()
@@ -173,7 +175,7 @@ public sealed partial class MainWindow : Window
                 if((await file.GetBasicPropertiesAsync()).Size>65536)throw new FormatException("Theme too large.");
                 theme.Apply(await Windows.Storage.FileIO.ReadTextAsync(file));
             }else theme.Select(choice.SelectedIndex==1?"light":"dark");
-            showSidebar=theme.Current.SidebarVisible;showInspector=theme.Current.InspectorVisible;cards=theme.Current.DefaultView=="cards";preferences.Save(preferences.Current with{ShowSidebar=showSidebar,ShowInspector=showInspector,Cards=cards});BuildShell();
+            showSidebar=theme.Current.SidebarVisible;showInspector=theme.Current.InspectorVisible;cards=theme.Current.DefaultView=="cards";preferences.Save(preferences.Current with{ShowSidebar=showSidebar,ShowInspector=showInspector,Cards=cards});CloseProgressWindows();BuildShell();
         }catch(Exception e){await Notice("Theme could not be applied",e.Message);}
     }
 }
