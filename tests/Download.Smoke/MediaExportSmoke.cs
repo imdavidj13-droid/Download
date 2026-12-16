@@ -29,20 +29,26 @@ static class MediaExportSmoke
         await Tool(ffmpeg,"-v error -f lavfi -i color=blue:s=160x90:r=25 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -g 25 -c:a aac -f hls -hls_time 1 example.m3u8");
         await Tool(ffmpeg,"-v error -f lavfi -i color=blue:s=160x90:r=25 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -g 25 -c:a aac -f dash -seg_duration 1 example.mpd");
         File.WriteAllText(Path.Combine(folder,"master.m3u8"),"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=160x90\nexample.m3u8\n");
-        var live=Path.Combine(Path.GetTempPath(),"x-source.txt");
-        if(Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)live=Path.Combine(temp,"x-source.txt");
+        var live=Path.Combine(Path.GetTempPath(),"x-source.json");
+        if(Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)live=Path.Combine(temp,"x-source.json");
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&File.Exists(live))
         {
             try
             {
-                var url=new Uri(File.ReadAllText(live));
+                using var evidence=System.Text.Json.JsonDocument.Parse(File.ReadAllText(live));
+                var url=new Uri(evidence.RootElement.GetProperty("url").GetString()!);
+                var duration=evidence.RootElement.GetProperty("duration").GetDouble();
                 if(url.Scheme!="https"||url.Host!="video.twimg.com")throw new FormatException();
                 using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(40));
-                var options=await MediaManifest.Read(url,settings,limit.Token);
-                var pick=options.Last();
-                await MediaTransfer.Run(url,Path.Combine(folder,"live.mp4"),new(options.Length-1,pick.Height,pick.Rate,false),settings,_=>{},limit.Token);
-                if((await Tool(probe,"-v error -show_entries stream=codec_type -of csv=p=0 live.mp4")).Contains("video"))
-                    Console.WriteLine("Verified public X video export on this runner.");
+                var qualities=await MediaManifest.Inspect(url,settings,limit.Token);
+                var pick=qualities.Last();
+                await MediaTransfer.Run(url,Path.Combine(folder,"live.mp4"),new(pick.Index,pick.Height,pick.Rate,false),settings,_=>{},limit.Token);
+                var streams=await Tool(probe,"-v error -show_entries stream=codec_type -of csv=p=0 live.mp4");
+                var length=await Tool(probe,"-v error -show_entries format=duration -of csv=p=0 live.mp4");
+                if(!streams.Contains("video")||!double.TryParse(length,System.Globalization.CultureInfo.InvariantCulture,out var seconds)||
+                    seconds<duration-Math.Max(0.5,duration*0.01))
+                    throw new FormatException("Export does not match the full playback duration.");
+                Console.WriteLine("Verified public X playback association and complete video export on this runner.");
             }
             catch(Exception e){Console.WriteLine("X export unverified: "+e.GetType().Name);}
             finally{File.Delete(live);}

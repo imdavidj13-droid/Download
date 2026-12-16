@@ -2,6 +2,7 @@ const {chromium}=require("playwright");
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path");
 const assert=require("node:assert/strict");
 const {execFileSync}=require("node:child_process");
+const {xMediaKey}=require("../../browser/chromium/media-detector.js");
 
 async function run(){
   const dir=path.resolve("browser/chromium");
@@ -54,6 +55,21 @@ async function run(){
       console.log("X playback:",played,"overlay:",button);
       assert(played,"Public X post did not play");
       assert(button,"No Lumen overlay during public X playback");
+      const player=await page.locator("article video").first().evaluate(video=>({
+        poster:video.poster||video.closest('[data-testid="videoPlayer"]')?.querySelector("img")?.currentSrc,
+        duration:video.duration,
+        resources:performance.getEntriesByType("resource").map(entry=>entry.name)
+      }));
+      const key=xMediaKey(player.poster);
+      assert(key,"Playing X video has no identifiable media ID");
+      const observed=await worker.evaluate(async()=>Object.values(await chrome.storage.session.get(null))
+        .flatMap(value=>value.items||[]).map(item=>item.url));
+      const manifests=[...new Set([...observed,...player.resources])]
+        .filter(url=>xMediaKey(url)===key&&new URL(url).pathname.endsWith(".m3u8"))
+        .sort((a,b)=>new URL(a).pathname.split("/").length-new URL(b).pathname.split("/").length);
+      assert(manifests.length,"No associated HLS stream observed for the public X video");
+      fs.writeFileSync(path.join(process.env.RUNNER_TEMP,"x-source.json"),
+        JSON.stringify({url:manifests[0],duration:player.duration}));
     }catch(error){throw new Error("Public X verification failed: "+(error.message.match(/net::ERR_[A-Z_]+/)?.[0]||error.message.split("\n")[0]));}
 
   }finally{await ctx?.close();server.close();}

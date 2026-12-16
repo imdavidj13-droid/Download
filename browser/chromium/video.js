@@ -30,8 +30,12 @@
   }
   function visible(v){const r=v.getBoundingClientRect();return r.width>=140&&r.height>=80&&r.bottom>40&&r.top<innerHeight-40&&r.right>0&&r.left<innerWidth;}
   function posterKey(v){
-    return LumenMedia.xMediaKey(v.poster)||
-      LumenMedia.xMediaKey(v.closest('[data-testid="videoPlayer"]')?.querySelector('img')?.currentSrc);
+    const own=LumenMedia.xMediaKey(v.poster);
+    if(own)return own;
+    const container=v.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]');
+    if(!container)return null;
+    const keys=new Set([...container.querySelectorAll("img")].map(img=>LumenMedia.xMediaKey(img.currentSrc||img.src)).filter(Boolean));
+    return keys.size===1?[...keys][0]:null;
   }
   function timingSources(){
     if(!xSite)return [];
@@ -124,7 +128,7 @@
     panel.style.top=Math.max(4,Math.min(innerHeight-325,r.bottom+5))+"px";
     shadow.append(panel);menu=panel;
     const rows=[], seen=new Map();
-    let failure="";
+    let failure="", masterLoaded=false;
     const depth=item=>new URL(item.url).pathname.split("/").length;
     const ordered=list.slice().sort((a,b)=>Number(a.kind==="direct")-Number(b.kind==="direct")||depth(a)-depth(b));
     for(const item of ordered.slice(0,8)){
@@ -135,9 +139,11 @@
         rows.push({item,height,format:item.format,detail:metadata(video.duration,item.bytes,false)});
         continue;
       }
+      if(masterLoaded&&item.kind==="hls")continue;
       try{
         const reply=item.qualities?{ok:true,qualities:item.qualities}:await ask("inspect",item);
         if(!reply?.ok)failure=reply?.message||"No supported stream was found.";
+        if(item.kind==="hls"&&reply?.qualities?.some(quality=>quality.height>0))masterLoaded=true;
         for(const quality of reply?.qualities||[]){
           if(!quality.height&&rows.some(row=>row.quality?.audioKey===quality.trackKey))continue;
           const id=quality.trackKey;
