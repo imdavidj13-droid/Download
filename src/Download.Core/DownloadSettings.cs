@@ -4,6 +4,12 @@ public sealed record DownloadSettings
 {
     public int SchemaVersion {get;init;} = 1;
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    public bool StartWithWindows {get;init;} = false;
+    public bool StartMinimized {get;init;} = true;
+    public bool CloseToTray {get;init;} = true;
+    public bool NotifyCompleted {get;init;} = true;
+    public bool NotifyErrors {get;init;} = true;
+    public bool ShowProgressOnStart {get;init;} = false;
     public bool StartImmediately {get;init;} = true;
     public int MaxActive {get;init;} = 3;
     public int ConnectionsPerFile {get;init;} = 8;
