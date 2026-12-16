@@ -127,7 +127,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       if(choice&&(!stream||!Number.isInteger(choice.index)||choice.index<0||choice.index>=512||
           !Number.isInteger(choice.height)||choice.height<0||choice.height>16384||
           !Number.isSafeInteger(choice.rate)||choice.rate<0))return failure("Invalid quality choice.");
-      return send(message.action,message.url,stream,"",choice&&{index:choice.index,height:choice.height,rate:choice.rate});
+      const filename=message.action==="download"&&typeof message.filename==="string"?message.filename.slice(0,144):"";
+      return send(message.action,message.url,stream,filename,choice&&{index:choice.index,height:choice.height,rate:choice.rate,seconds:choice.seconds,estimatedBytes:choice.estimatedBytes});
     })().then(reply,()=>reply({ok:false,message:"Could not contact Lumen."}));
     return true;
   }
