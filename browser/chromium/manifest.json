@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Lumen Browser Integration",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Automatically detect video sources and send supported files to Lumen.",
   "permissions": [
     "nativeMessaging",
     "contextMenus",
     "storage",
     "webRequest",
-    "webNavigation"
+    "webNavigation",
+    "downloads"
   ],
   "background": {
     "service_worker": "background.js"
@@ -34,5 +35,6 @@
     "http://*/*",
     "https://*/*"
   ],
-  "minimum_chrome_version": "106"
+  "minimum_chrome_version": "106",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwc1Z73RdmRkmDNGJXMch75PKO34jGYhZTM+cmKKZ7FjjB0sL9ddJjSuwJfhYu0plXsrxHOGNoMEbjV7b+PGwVEiN+7V/tLnao8Z2MwcHZXkjLjdxyFwr2xTgffYIrr0lMUWXrIyThsW2wVzcVYLPDUzdZEcJ7Y96ivFr5Oq4fCX85yYfC2HRK9qLVhI2Dqp5Z+OCfLjIQdw2GLMv0hFdl5mi1T6eNgH+1czVEP2ULg9XZuFkiuqkIG9SHPeFxVEv4yIXKnmt4YYQ0cisULIMn21v8a5ljsCmXR3x6z/QYaLAIKXUyapDPOvxX6XrIZ2qraE9Ik2ttZOYTnGhnWLVxwIDAQAB"
 }

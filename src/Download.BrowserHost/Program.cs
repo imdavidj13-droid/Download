@@ -8,10 +8,13 @@ var input=Console.OpenStandardInput();var output=Console.OpenStandardOutput();
 using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
 try
 {
-    var data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Download");
-    using var manifest=JsonDocument.Parse(File.ReadAllText(Path.Combine(data,"native-host.json")));
-    var allowed=manifest.RootElement.GetProperty("allowed_origins").EnumerateArray().Select(x=>x.GetString());
-    if(args.Length==0||!allowed.Contains(args[0],StringComparer.Ordinal))throw new InvalidOperationException("Unregistered extension.");
+    const string chrome="chrome-extension://cheepcdbikjiohcclkphgaideomgdpfc/";
+    const string firefox="lumen@download.local";
+    var install=Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!.FullName;
+    bool chromium=args.Length>0&&args[0]==chrome;
+    bool gecko=args.Length>=2 && args[1]==firefox &&
+        string.Equals(Path.GetFullPath(args[0]),Path.Combine(install,"firefox-host.json"),StringComparison.OrdinalIgnoreCase);
+    if(!chromium&&!gecko)throw new InvalidOperationException("Unregistered extension.");
     var request=await BrowserProtocol.Read<BrowserRequest>(input,timeout.Token);
     if(!BrowserProtocol.Valid(request))throw new FormatException("Unsupported browser request.");
     var sid=WindowsIdentity.GetCurrent().User?.Value??throw new InvalidOperationException("No user identity.");

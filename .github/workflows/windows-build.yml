@@ -6,7 +6,34 @@ on:
 permissions:
   contents: read
 jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: runtime
+          key: ffmpeg-n8.0.1-${{ hashFiles('packaging/ffmpeg.sh') }}
+      - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: n8.0.1
+          path: ffmpeg-source
+          persist-credentials: false
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          bash packaging/ffmpeg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-build
+          path: runtime
+          retention-days: 1
   build:
+    needs: runtime
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -21,10 +48,17 @@ jobs:
           $binary = Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg" -Filter ffmpeg.exe -Recurse | Select-Object -First 1
           if (!$binary) { throw "Missing FFmpeg" }
           "LUMEN_TEST_FFMPEG=$($binary.FullName)" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-build
+          path: runtime
+      - run: |
+          ./runtime/ffmpeg.exe -version
+          "LUMEN_RUNTIME_FFMPEG=$PWD\runtime\ffmpeg.exe" >> $env:GITHUB_ENV
       - name: Run core settings and HTTP smoke checks
         run: dotnet run --project tests/Download.Smoke/Download.Smoke.csproj -c Release
       - name: Publish self-contained x64 preview
-        run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o artifacts/Download
+        run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:Version=0.6.${{ github.run_number }} -o artifacts/Download
       - name: Validate Chromium extension scripts
         shell: pwsh
         run: |
@@ -33,20 +67,42 @@ jobs:
       - name: Test media source detection
         run: node tests/browser/media-detector.test.cjs
       - name: Publish native browser host
-        run: dotnet publish src/Download.BrowserHost/Download.BrowserHost.csproj -c Release -r win-x64 --self-contained true -o artifacts/Download/browser-host
+        run: dotnet publish src/Download.BrowserHost/Download.BrowserHost.csproj -c Release -r win-x64 --self-contained true -p:Version=0.6.${{ github.run_number }} -o artifacts/Download/browser-host
       - name: Include browser extension and registration script
         shell: pwsh
         run: |
           Copy-Item browser/chromium artifacts/Download/extension -Recurse
-          Copy-Item browser/register-chromium.ps1 artifacts/Download/register-chromium.ps1
+          node packaging/firefox.cjs
       - name: Check executable and bundled themes
         shell: pwsh
         run: |
           foreach ($file in @('Download.exe','browser-host/Lumen.BrowserHost.exe','extension/manifest.json','themes/builtin/dark.json','themes/builtin/light.json')) {
             if (-not (Test-Path (Join-Path 'artifacts/Download' $file))) { throw "Missing $file" }
           }
+      - name: Create and verify installer and compressed installer
+        run: ./packaging/build.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Download-Windows-x64-preview
-          path: artifacts/Download/
+          name: Lumen-verified-installers
+          path: dist/
           if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-verified-installers
+          path: dist
+      - name: Publish verified Windows preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$GITHUB_SHA" != "$HEAD_SHA" ]; then echo 'A newer main build supersedes this preview'; exit 0; fi
+          gh release create "v0.6.$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Lumen 0.6.$GITHUB_RUN_NUMBER • Windows preview" --notes-file ReleaseNotes.txt LumenSetup.exe Lumen-Windows-x64.7z SHA256SUMS.txt ReleaseNotes.txt

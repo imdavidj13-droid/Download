@@ -13,6 +13,8 @@ static class MediaExportSmoke
         if(string.IsNullOrWhiteSpace(ffmpeg))return;
         settings=(settings with{FfmpegPath=ffmpeg}).Validate();
         var probe=Path.Combine(Path.GetDirectoryName(ffmpeg)!,"ffprobe.exe");
+        if(Environment.GetEnvironmentVariable("LUMEN_RUNTIME_FFMPEG") is string runtime)
+            settings=(settings with{FfmpegPath=runtime}).Validate();
         using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var token=deadline.Token;
         async Task<string> Tool(string exe,string arguments)
