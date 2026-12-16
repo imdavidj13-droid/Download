@@ -1,1 +1,20 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lumen</title><link rel="stylesheet" href="popup.css"></head><body><header><strong>Lumen</strong><span>Browser integration</span></header><p id="status" role="status">Checking connection…</p><button id="check">Check connection</button><label><input id="video" type="checkbox"> Show video download button</label><label><input id="network" type="checkbox"> Detect video sources from network requests</label><label><input id="intercept" type="checkbox"> Offer browser downloads to Lumen</label><label for="types">Excluded file types (comma separated)</label><input id="types" placeholder="pdf, png, jpg"><label for="excluded">Excluded domains (one per line)</label><textarea id="excluded" rows="4" placeholder="example.com"></textarea><button id="save">Save preferences</button><p class="note">Choose a direct file or a clear HLS or DASH stream. Select quality and MP4 or M4A in Lumen. Stream export requires local FFmpeg.</p><p id="last"></p><script src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumen · Browser integration</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header>
+<svg width="36" height="38" viewBox="0 0 44 44" aria-hidden="true"><path d="M7 6L37 22 7 38Z" fill="none" stroke="#AD64F4" stroke-linejoin="round" stroke-width="10"/></svg>
+<div><strong>Lumen</strong><span>Browser integration</span></div>
+<button id="check" aria-label="Check desktop connection" title="Check desktop connection">↻</button>
+</header>
+<div id="status" role="status">Checking connection…</div>
+<main>
+<label class="toggle">Floating video button<input id="video" type="checkbox"></label>
+<label class="toggle">Detect network sources<input id="network" type="checkbox"></label>
+<label class="toggle">Intercept downloads<input id="intercept" type="checkbox"></label>
+<p class="hint">Confirm in Lumen or keep downloading in your browser.</p>
+<label for="types">Skip file types</label><input id="types" placeholder="pdf, png, jpg" autocomplete="off">
+<label for="excluded">Skip websites</label><textarea id="excluded" rows="3" placeholder="One domain per line"></textarea>
+<p id="last"></p>
+<button id="save">Save preferences</button>
+</main><script src="popup.js"></script></body></html>

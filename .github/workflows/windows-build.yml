@@ -107,7 +107,7 @@ jobs:
           if-no-files-found: error
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, visual]
     permissions:
       contents: write
     runs-on: ubuntu-latest

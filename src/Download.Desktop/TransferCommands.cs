@@ -63,7 +63,29 @@ public sealed partial class MainWindow
     {
         var input=new TextBox{PlaceholderText="https://example.com/file.zip",Text=browserUrl??""};
         input.IsReadOnly=deadline.CanBeCanceled;
-        var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title=browserUrl is null?"Add download":"Confirm browser download",Content=input,PrimaryButtonText="Add",CloseButtonText="Cancel"};
+        var fields=new StackPanel{Spacing=14,MinWidth=320};
+        input.Header="Download URL";input.TextWrapping=Microsoft.UI.Xaml.TextWrapping.Wrap;input.MaxHeight=108;
+        var destinationHint=T(preferences.Current.Destination,"mutedText",13);
+        string? customFolder=null;
+        var location=Columns(-1,0);Put(location,destinationHint);
+        var browse=Tap(Glyph("\uE8B7","accent"),"Choose destination",async ()=>{
+            try
+            {
+                var picker=new Windows.Storage.Pickers.FolderPicker();
+                picker.FileTypeFilter.Add("*");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));
+                var choice=await picker.PickSingleFolderAsync();
+                if(choice!=null){customFolder=choice.Path;destinationHint.Text=choice.Path;}
+            }
+            catch(Exception){destinationHint.Text="Folder unavailable. Default routing will be used.";customFolder=null;}
+        },"raised");
+        Put(location,browse,1);
+        fields.Children.Add(input);
+        fields.Children.Add(T("Destination · category rules apply unless changed","mutedText",12));
+        fields.Children.Add(location);
+        var immediate=new CheckBox{Content="Start when a slot is available",IsChecked=preferences.Current.StartImmediately};
+        fields.Children.Add(immediate);
+        var dialog=Modal(browserUrl is null?"Add URL":"Confirm browser download","\uE896",fields,"Add download");
         using var expiry=deadline.Register(()=>DispatcherQueue.TryEnqueue(()=>dialog.Hide()));
         if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return false;
         if(!Uri.TryCreate(input.Text.Trim(),UriKind.Absolute,out var uri)||uri.Scheme is not ("http" or "https")||uri.UserInfo.Length>0)
@@ -103,7 +125,7 @@ public sealed partial class MainWindow
                 var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=p.AudioDefault?1:0};
                 var panel=new StackPanel{Spacing=12};
                 panel.Children.Add(quality);panel.Children.Add(output);
-                var picker=new ContentDialog{XamlRoot=root.XamlRoot,Title="Download stream",Content=panel,PrimaryButtonText="Add",CloseButtonText="Cancel"};
+                var picker=Modal("Download stream","\uE714",panel,"Add stream");
                 if(await picker.ShowAsync()!=ContentDialogResult.Primary)return false;
                 var choice=choices[quality.SelectedIndex];
                 media=new(quality.SelectedIndex,choice.Height,choice.Rate,output.SelectedIndex==1);
@@ -116,11 +138,11 @@ public sealed partial class MainWindow
             }
             var rule=DownloadRules.Categories(p.CategoryRules).FirstOrDefault(r=>r.Types.Contains(Path.GetExtension(name).TrimStart('.').ToLowerInvariant()));
             var category=rule?.Name??Category(name);
-            var folder=rule?.Folder??(p.RouteCategories?Path.Combine(p.Destination,category):p.Destination);
+            var folder=customFolder??rule?.Folder??(p.RouteCategories?Path.Combine(p.Destination,category):p.Destination);
             var destination=Path.Combine(folder,name);
             for(int suffix=1;File.Exists(destination)||transfers.Values.Any(x=>string.Equals(x.Destination,destination,StringComparison.OrdinalIgnoreCase));suffix++)
                 destination=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+suffix+")"+Path.GetExtension(name));
-            selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Media=media,Destination=destination,StartRequested=p.StartImmediately};
+            selected=new DownloadItem(Path.GetFileName(destination),category,"Unknown",0,"—","—",TransferState.Queued,uri.AbsoluteUri){Media=media,Destination=destination,StartRequested=immediate.IsChecked==true};
             transfers.Add(selected.Id,new HttpTransfer(uri,destination,selected.Id));items.Add(selected);filter="All downloads";
             if(!SaveHistory()){transfers.Remove(selected.Id);var removedId=selected.Id;items.Remove(selected);selected=null;SaveHistory();RefreshProgressWindow(removedId);Refresh();await Notice("Cannot save download","Local history is unavailable. The transfer was not started.");return false;}Refresh();
             Pump();return true;

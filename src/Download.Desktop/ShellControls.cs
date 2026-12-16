@@ -9,6 +9,18 @@ namespace Download.Desktop;
 
 public sealed partial class MainWindow
 {
+    ContentDialog Modal(string title,string icon,UIElement content,string primary)
+    {
+        var dialog=new ContentDialog{Title=Headline(title,icon),Content=content,XamlRoot=root.XamlRoot,
+            PrimaryButtonText=primary,CloseButtonText="Cancel",DefaultButton=ContentDialogButton.Primary,
+            RequestedTheme=Dark?ElementTheme.Dark:ElementTheme.Light,Background=B("surface"),Foreground=B("text")};
+        dialog.Resources["ContentDialogBackground"]=B("surface");
+        dialog.Resources["ContentDialogTopOverlay"]=B("surface");
+        dialog.Resources["ContentDialogCommandSpaceBackground"]=B("window");
+        dialog.Resources["AccentFillColorDefaultBrush"]=B("accent");
+        dialog.Resources["TextOnAccentFillColorPrimaryBrush"]=B("onAccent");
+        return dialog;
+    }
     bool Dark=>theme.Current.Base=="dark";
     SolidColorBrush Tone(string color)=>color.StartsWith('#')?ThemeManager.ColorBrush(color):B(color);
     SolidColorBrush Wash(string token,byte opacity)
@@ -33,7 +45,7 @@ public sealed partial class MainWindow
         foreach(var w in widths)grid.ColumnDefinitions.Add(new(){Width=w<0?new GridLength(-w,GridUnitType.Star):w==0?GridLength.Auto:new GridLength(w)});
         return grid;
     }
-    static void Put(Grid parent,UIElement view,int column=0,int row=0)
+    static void Put(Grid parent,FrameworkElement view,int column=0,int row=0)
     {
         Grid.SetColumn(view,column);Grid.SetRow(view,row);parent.Children.Add(view);
     }

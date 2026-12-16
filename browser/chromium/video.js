@@ -5,7 +5,7 @@
   const root=document.createElement("div");root.style.cssText="position:fixed;inset:0;pointer-events:none;z-index:2147483646";
   const shadow=root.attachShadow({mode:"closed"});
   const style=document.createElement("style");
-  style.textContent="button{pointer-events:auto;border:1px solid #72639d;background:#201c2b;color:#fff;font:600 12px/1.4 system-ui;padding:7px 11px;border-radius:6px;box-shadow:0 2px 8px #0005;cursor:pointer}button:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}button:disabled{opacity:.6;cursor:default}.anchor{position:absolute;white-space:nowrap}.menu{position:absolute;pointer-events:auto;width:290px;max-height:320px;overflow:auto;background:#1b2030;color:#f4f3f9;border:1px solid #444052;border-radius:8px;padding:10px;font:12px/1.5 system-ui;box-shadow:0 6px 20px #0006}.menu button{display:block;width:100%;margin-top:6px;text-align:left;overflow-wrap:anywhere;box-shadow:none}.menu p{margin:5px 0;color:#b8bdcc}.menu strong{font-size:13px}";
+  style.textContent="button{pointer-events:auto;border:1px solid #ffffff26;background:#21243a;color:#fff;font:600 12px/1.4 system-ui;padding:7px 11px;border-radius:6px;box-shadow:0 2px 8px #0005;cursor:pointer}button:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}button:disabled{opacity:.6;cursor:default}.anchor{position:absolute;white-space:nowrap;background:#7435c5;border-radius:10px;padding:8px 13px}.anchor:hover{background:#8b4de0}.menu button:hover{background:#39295f}.menu{position:absolute;pointer-events:auto;width:290px;max-height:320px;overflow:auto;background:#141725;color:#f4f3f9;border:1px solid #444052;border-radius:14px;padding:14px;font:12px/1.5 system-ui;box-shadow:0 6px 20px #0006}.menu button{display:block;width:100%;margin-top:6px;text-align:left;overflow-wrap:anywhere;box-shadow:none}.menu p{margin:5px 0;color:#b8bdcc}.menu strong{font-size:13px}";
   shadow.append(style);document.documentElement.append(root);
   function protectedVideo(v){return !!v.mediaKeys||!!v.srcObject||protectedPlayers.has(v);}
   function direct(v){
@@ -42,7 +42,7 @@
     if(protectedVideo(video))return;
     const list=sources(video);if(!list.length)return;
     const panel=document.createElement("div");panel.className="menu";
-    const title=document.createElement("strong");title.textContent="Download with Lumen";panel.append(title);
+    const title=document.createElement("strong");title.textContent="Lumen  ·  Download video";panel.append(title);
     const hint=document.createElement("p");hint.textContent="Choose a source. Page sources may belong to another player.";panel.append(hint);
     for(const item of list){
       const control=document.createElement("button");control.type="button";

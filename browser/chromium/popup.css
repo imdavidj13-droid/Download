@@ -1,1 +1,17 @@
-*{box-sizing:border-box}body{width:300px;margin:0;padding:16px;background:#141824;color:#f4f3f9;font:13px system-ui}header{display:grid;gap:3px;margin-bottom:15px}header strong{font-size:22px;letter-spacing:-.5px}header span,.note,#last{color:#b8bdcc}label{display:block;margin:12px 0 7px}button,textarea{width:100%;border:1px solid #343a4c;border-radius:6px;background:#242a3a;color:#f4f3f9;padding:9px;font:inherit}button{cursor:pointer}button:hover{border-color:#a78bfa}button:focus-visible,textarea:focus-visible{outline:2px solid #a78bfa}#save{background:#a78bfa;color:#171029;margin-top:8px;font-weight:600}input{accent-color:#a78bfa}#status{padding:8px;background:#1b2030;border-radius:6px}
+:root{color-scheme:light dark;--base:#10121e;--surface:#1b1e30;--ink:#f5f5fc;--muted:#b8bfd8;--rule:#303448;--accent:#b48aff}
+@media(prefers-color-scheme:light){:root{--base:#fff;--surface:#f1eff9;--ink:#1c1b2c;--muted:#555a76;--rule:#dedfeb;--accent:#7035c6}}
+*{box-sizing:border-box}
+body{margin:0;width:334px;background:var(--base);color:var(--ink);font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+header,main{padding:16px 20px}header,.toggle{display:flex;align-items:center;gap:11px}
+header strong{font-size:21px;line-height:1.12;letter-spacing:-.5px}
+header span,.hint,#last{display:block;color:var(--muted);font-size:12px}
+#status{background:var(--surface);color:var(--accent);font-size:13px;padding:9px 20px}
+label{display:block;font-weight:500;margin:13px 0 6px}
+.toggle{margin:0;justify-content:space-between;border-bottom:1px solid var(--rule);padding:10px 0;cursor:pointer}
+input[type=checkbox]{appearance:none;margin:0;width:35px;height:20px;background:var(--rule);border-radius:12px;padding:3px;cursor:pointer}
+input[type=checkbox]::before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:var(--muted)}
+input:checked{background:#8540d6}input:checked::before{background:white;transform:translateX(15px)}
+button,textarea,#types{font:inherit;background:var(--surface);color:var(--ink);border:1px solid var(--rule);padding:9px;border-radius:9px;width:100%}
+button{cursor:pointer;font-weight:600}#check{margin-left:auto;font-size:21px;padding:2px 8px;width:auto;border:none}
+#save{background:#823cd5;color:white;border:none;padding:11px;margin-bottom:4px}
+button:hover{filter:brightness(1.14)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}textarea{resize:vertical}

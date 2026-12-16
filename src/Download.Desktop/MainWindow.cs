@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
         var choice=new ComboBox{ItemsSource=choices,SelectedIndex=theme.SystemMode?2:theme.Current.Base=="dark"?0:1};
         panel.Children.Add(choice);
         panel.Children.Add(T("Themes change appearance only.","mutedText",12));
-        var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Appearance",Content=panel,PrimaryButtonText="Apply",CloseButtonText="Cancel"};
+        var dialog=Modal("Appearance","\uE790",panel,"Continue");
         if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
         try
         {

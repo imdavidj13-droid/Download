@@ -34,8 +34,8 @@ public sealed partial class MainWindow
         var pages=new Dictionary<string,StackPanel>();
         StackPanel Page(string name,params UIElement[] elements)
         {
-            var panel=new StackPanel{Spacing=12,Padding=new Thickness(12)};
-            panel.Children.Add(T(name,"text",20));foreach(var el in elements)panel.Children.Add(el);pages[name]=panel;return panel;
+            var panel=new StackPanel{Spacing=14,Padding=new Thickness(4,7,14,12)};
+            panel.Children.Add(T(name,"text",18,600));panel.Children.Add(Line());foreach(var el in elements)panel.Children.Add(el);pages[name]=panel;return panel;
         }
         TextBlock Info(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap,Foreground=B("mutedText")};
         var routes=new TextBox{Header="One category per line",AcceptsReturn=true,Text=original.CategoryRules,PlaceholderText=@"Books | epub,pdf | C:\Books"};
@@ -68,12 +68,30 @@ public sealed partial class MainWindow
         var updates=Action("Check GitHub Releases",()=>{});
         Page("Advanced",backup,restore,reset,Info($"Diagnostics · Lumen {BuildVersion} · {running.Count} running · {items.Count} records · FFmpeg {(File.Exists(original.FfmpegPath==""?Path.Combine(AppContext.BaseDirectory,"ffmpeg.exe"):original.FfmpegPath)?"found":"missing")}"),Info(historyError??history.Warning??"Local history available"),Info(preferences.Location));
         Page("Updates",Info("Installed version "+BuildVersion+". Manual checks include previews. Lumen never automatically runs updates."),updates);
-        var grid=new Grid{Width=620,Height=420,ColumnSpacing=10};grid.ColumnDefinitions.Add(new(){Width=new GridLength(185)});grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        var list=new ListView{ItemsSource=pages.Keys.ToArray(),SelectedItem=section};
-        var body=new ScrollViewer{Content=pages[section],VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is string s)body.Content=pages[s];};
-        grid.Children.Add(list);Grid.SetColumn(body,1);grid.Children.Add(body);
-        var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Settings",Content=grid,PrimaryButtonText="Apply",CloseButtonText="Cancel"};
+        var grid=Columns(212,-1);
+        grid.Width=Math.Clamp(root.ActualWidth-130,425,735);
+        grid.Height=Math.Clamp(root.ActualHeight-230,260,490);
+        grid.ColumnSpacing=18;
+        var side=new StackPanel{Spacing=2,Padding=new Thickness(7)};
+        var body=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var icons=new[]{"\uE713","\uE896","\uE774","\uE714","\uE71B","\uE8B7","\uE787","\uEA8F","\uE790","\uE72E","\uE9E9","\uE895"};
+        void ShowSection(string key)
+        {
+            side.Children.Clear();
+            int index=0;
+            foreach(var title in pages.Keys)
+            {
+                var link=Tap(Pair(icons[index++],title,"text",13,title==key?"accent":"mutedText"),title,()=>ShowSection(title),title==key?"selection":null,10);
+                link.HorizontalAlignment=HorizontalAlignment.Stretch;link.HorizontalContentAlignment=HorizontalAlignment.Left;link.Height=36;
+                side.Children.Add(link);
+            }
+            body.Content=pages[key];body.ChangeView(null,0,null);
+        }
+        var area=new Border{Background=B("window"),CornerRadius=new CornerRadius(12),Child=new ScrollViewer{Content=side}};
+        Put(grid,area);Put(grid,body,1);
+        ShowSection(section);
+        var dialog=Modal("Settings","\uE713",grid,"Apply changes");
+        dialog.Resources["ContentDialogMaxWidth"]=grid.Width+60;
         Func<Task>? tool=null;
         backup.Click+=(_,_)=>{tool=()=>ExportJson("Lumen-settings",SettingsStore.Serialize(preferences.Current));dialog.Hide();};
         restore.Click+=(_,_)=>{tool=RestoreSettings;dialog.Hide();};
@@ -91,7 +109,7 @@ public sealed partial class MainWindow
                 if(next.StartWithWindows!=original.StartWithWindows)SetStartupRegistration(next.StartWithWindows);
                 try{preferences.Save(next);}catch{if(next.StartWithWindows!=original.StartWithWindows)SetStartupRegistration(original.StartWithWindows);throw;}
             }
-            catch(Exception ex){e.Cancel=true;var p=pages["Downloads"];p.Children.Add(Info("Settings not saved: "+ex.Message));list.SelectedItem="Downloads";}
+            catch(Exception ex){e.Cancel=true;var p=pages["Downloads"];p.Children.Add(Info("Settings not saved: "+ex.Message));ShowSection("Downloads");}
         };
         var result=await dialog.ShowAsync();
         if(tool!=null){try{await tool();}catch(Exception e){await Notice("Settings",e.Message);}return;}

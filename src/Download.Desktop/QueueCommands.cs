@@ -52,7 +52,8 @@ public sealed partial class MainWindow
         panel.Children.Add(date);panel.Children.Add(time);
         panel.Children.Add(new TextBlock{Text="Schedules run while Lumen is open. Priority affects waiting downloads, not active transfers.",TextWrapping=TextWrapping.Wrap,Foreground=B("mutedText")});
         panel.Children.Add(error);
-        var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Queue and scheduler",Content=new ScrollViewer{Content=panel,MaxHeight=480},PrimaryButtonText="Save",CloseButtonText="Cancel"};
+        var dialog=Modal("Queue and scheduler","\uE787",new ScrollViewer{Content=panel,MaxHeight=460},"Save schedule");
+        dialog.DefaultButton=ContentDialogButton.None;
         dialog.PrimaryButtonClick+=(_,e)=>
         {
             try
