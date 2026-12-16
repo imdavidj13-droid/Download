@@ -75,7 +75,7 @@ public static class MediaTransfer
             }
             Progress(0,"Exporting");
             if(selection.AudioOnly)Args("-map","0:a:0","-vn");
-            else Args("-map","0:v:0","-map",tracks.Count==2?"1:a:0":"0:a:0?","-c:v","copy");
+            else Args("-map","0:v:0","-map",tracks.Count==2?"1:a:0":choice.ExpectedAudio?"0:a:0":"0:a:0?","-c:v","copy");
 
             var result=Path.Combine(work.FullName,selection.AudioOnly?"export.m4a":"export.mp4");
             int baseArgs=start.ArgumentList.Count;
@@ -98,7 +98,7 @@ public static class MediaTransfer
                 return process.ExitCode==0&&File.Exists(result)&&new FileInfo(result).Length>0;
             }
             if(!await Export(settings.CopyAudio)&&(!settings.CopyAudio||!await Export(false)))
-                throw new IOException("FFmpeg export failed. Check the source tracks and codec support.");
+                throw new IOException(choice.ExpectedAudio?"FFmpeg could not export the expected video and audio tracks. The partial download has been retained if recovery is enabled.":"FFmpeg export failed. Check the source tracks and codec support.");
             token.ThrowIfCancellationRequested();
             File.Move(result,destination);
             completed=true;
