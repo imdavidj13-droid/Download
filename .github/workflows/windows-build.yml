@@ -1,0 +1,28 @@
+name: Windows preview build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish self-contained x64 preview
+        run: dotnet publish src/Download.Desktop/Download.Desktop.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o artifacts/Download
+      - name: Check executable and bundled themes
+        shell: pwsh
+        run: |
+          foreach ($file in @('Download.exe','themes/builtin/dark.json','themes/builtin/light.json')) {
+            if (-not (Test-Path (Join-Path 'artifacts/Download' $file))) { throw "Missing $file" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Download-Windows-x64-preview
+          path: artifacts/Download/
+          if-no-files-found: error
