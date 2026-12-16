@@ -17,5 +17,6 @@ public partial class App : Application
         catch(UnauthorizedAccessException) { Exit();return; }
         window = new MainWindow();
         window.Activate();
+        window.ApplyStartupVisibility(Environment.GetCommandLineArgs().Contains("--startup",StringComparer.OrdinalIgnoreCase));
     }
 }
