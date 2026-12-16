@@ -1,6 +1,6 @@
-# Download — Architecture v1.0
+# Lumen — Architecture v1.0
 
-Status: foundation started; not a runnable release. Product name provisional.
+Status: foundation started; not a runnable release. Working product name: Lumen. Repository and internal namespaces remain Download.
 
 ## Product requirements
 Native compact resizable Windows 10/11 application, approved dark/light purple-accent visual direction, dense sortable download table and optional card view, categories, toolbar, search, collapsible details/preview panel, browser status and transfer status. Separate add-download and progress windows, completion notification, extension popup, scheduler/queues, settings and system tray. Browser video detection and download interception are first-class functionality. No mandatory account, subscription or hosted compute. Local processing. Windows x64 first; ARM64 later after validation. Standalone EXE installer.
