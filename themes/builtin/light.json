@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "download.light",
-  "name": "Download Light",
+  "name": "Lumen Light",
   "base": "light",
   "palette": {
     "window": "#F5F5FA",
