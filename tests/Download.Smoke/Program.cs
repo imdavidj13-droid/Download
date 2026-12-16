@@ -14,6 +14,17 @@ try
     var window=DownloadRules.Queues("Night | 23:00 | 06:00 | 2").Single();
     Check(window.Includes(new TimeOnly(0,30))&&!window.Includes(new TimeOnly(6,0)),"Overnight queue mismatch.");
     Check(DownloadRules.Categories("Books | pdf,epub | "+folder).Single().Types.Contains("pdf"),"Custom category failed.");
+    var books=Path.Combine(folder,"books");
+    var savedRoute=Path.Combine(folder,"saved-videos");
+    var routing=settings with{RouteCategories=true,CategoryRules="Books | pdf,epub | "+books};
+    Check(!routing.SkipBrowserConfirmation,"Browser confirmation must be enabled by default.");
+    Check(routing.FolderForCategory("Books")==books,"Custom category routing failed.");
+    Check(routing.FolderForCategory("Videos")==Path.Combine(folder,"Videos"),"Default category routing failed.");
+    var remembered=routing.RememberCategory("Videos",savedRoute) with{SkipBrowserConfirmation=true};
+    var roundTrip=SettingsStore.Parse(SettingsStore.Serialize(remembered));
+    Check(roundTrip.SkipBrowserConfirmation&&roundTrip.FolderForCategory("videos")==savedRoute,"Remembered browser preferences did not persist.");
+    Check(roundTrip.RememberCategory("VIDEOS",books).CategoryDestinations.Count==1,"Case-insensitive remembered category duplicate.");
+    try{routing.RememberCategory("Videos","relative");throw new Exception("Relative remembered folder accepted.");}catch(FormatException){}
     var sealedText=LocalSecrets.Seal("private-query");
     Check(LocalSecrets.Open(sealedText)=="private-query"&&(!OperatingSystem.IsWindows()||!sealedText.Contains("private-query")),"Local secret protection failed.");
     store.Save(settings);
