@@ -60,6 +60,12 @@ try{
   if(!$second.WaitForExit(15000)){throw 'Second instance remained open'}
   node tests/browser/installed.cjs $target
   if($LASTEXITCODE){throw 'Native bridge test failed'}
+  # Upgrade while the desktop process is still running; setup must request a
+  # real exit rather than treating a hidden window as a closed application.
+  Invoke-Setup "$dist/LumenSetup.exe" "/DIR=`"$target`""
+  if(!$desktop.WaitForExit(15000)){throw 'Upgrade did not close the running Lumen process'}
+  Check-Tree $target
+
 }finally{
   if(!$desktop.HasExited){Stop-Process -Id $desktop.Id -Force; $desktop.WaitForExit()}
 }
