@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
         selected = items.FirstOrDefault();
         BuildShell();
         InitializeLifecycle();
+        InitializeBrowserBridge();
         InitializeQueueTimer();
     }
     SolidColorBrush B(string token) => theme.Brush(token);
@@ -139,7 +140,7 @@ public sealed partial class MainWindow : Window
             details.Children.Add(T("Media preview not connected","mutedText",12));
         }else details.Children.Add(T("Select a download","mutedText"));
         UpdateTray();
-        status.Text=historyError??$"Browser integration: not connected   |   HTTP preview   |   {items.Count(i=>i.State==TransferState.Downloading)} active   ·   {items.Count(i=>i.State==TransferState.Completed)} completed";
+        status.Text=historyError??$"{BrowserStatus()}   |   HTTP preview   |   {items.Count(i=>i.State==TransferState.Downloading)} active   ·   {items.Count(i=>i.State==TransferState.Completed)} completed";
     }
     Grid TableGrid()
     {
