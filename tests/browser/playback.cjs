@@ -37,6 +37,12 @@ async function run(){
     assert(await worker.evaluate(async()=>Object.values(await chrome.storage.session.get(null)).some(v=>v.items?.some(x=>x.kind==="hls"))),"Missing network manifest");
     assert(await overlay(),"No overlay on playing blob video");
     console.log("Verified Chromium playback, direct and blob overlays, HLS request detection.");
+    const popup=await ctx.newPage();
+    await popup.goto(new URL("popup.html",worker.url()).href);
+    await popup.locator("#save").waitFor();
+    const png=await popup.locator("body").screenshot();
+    for(const chunk of png.toString("base64").match(/.{1,6000}/g))console.log("REVIEW_IMAGE Lumen-Browser.png "+chunk);
+    await popup.close();
     try{
       if(process.env.LUMEN_LIVE_X!=="1")return;
       await page.goto("https://x.com/NASA/status/1592772202289430528",{waitUntil:"domcontentloaded",timeout:30000});

@@ -113,11 +113,11 @@ public sealed partial class MainWindow
         var info=showInspector&&width>=(sidebar?1170:980);
         rail.Visibility=sidebar?Visibility.Visible:Visibility.Collapsed;
         inspector.Visibility=info?Visibility.Visible:Visibility.Collapsed;
-        workspace.ColumnDefinitions[0].Width=new GridLength(sidebar?Math.Clamp(width*.157,172,230):0);
+        workspace.ColumnDefinitions[0].Width=new GridLength(sidebar?Math.Clamp(width*.157,196,230):0);
         workspace.ColumnDefinitions[2].Width=new GridLength(info?Math.Clamp(width*.241,275,356):0);
-        toolbar.ColumnDefinitions[0].Width=new GridLength(width<930?0:Math.Clamp(width*.16,190,238));
+        toolbar.ColumnDefinitions[0].Width=new GridLength(width<930?0:Math.Clamp(width*.17,213,254));
         brand.Visibility=width<930?Visibility.Collapsed:Visibility.Visible;
-        toolbar.ColumnDefinitions[2].Width=new GridLength(Math.Clamp(width*.205,160,305));
+        toolbar.ColumnDefinitions[2].Width=new GridLength(Math.Clamp(width*.195,145,305));
     }
     void SetFilter(string key){filter=key;marked.Clear();selected=VisibleItems().FirstOrDefault();Refresh();jobScroll.ChangeView(null,0,null);}
     DownloadItem[] Targets()=>marked.Count>0?items.Where(i=>marked.Contains(i.Id)).ToArray():selected==null?[]:[selected];
@@ -137,8 +137,13 @@ public sealed partial class MainWindow
     }
     void Refresh()
     {
-        marked.RemoveWhere(id=>!items.Any(x=>x.Id==id));
-        RefreshNavigation();RefreshRows();RefreshInspector();
+        var visibleIds=VisibleItems().Select(x=>x.Id).ToHashSet();
+        marked.IntersectWith(visibleIds);
+        if(selected!=null&&!visibleIds.Contains(selected.Id))selected=VisibleItems().FirstOrDefault();
+        RefreshNavigation();RefreshRows();RefreshInspector();RefreshFooter();
+    }
+    void RefreshFooter()
+    {
         footer.Children.Clear();
         var live=items.Where(i=>i.State==TransferState.Downloading).ToArray();
         bool connected=preferences.Current.BrowserIntegration&&DateTimeOffset.UtcNow-lastBrowserContact<TimeSpan.FromMinutes(2);

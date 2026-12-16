@@ -40,7 +40,14 @@ public sealed partial class MainWindow
     void Update(Guid id,Func<DownloadItem,DownloadItem> update,bool persist=true)
     {
         var index=items.FindIndex(x=>x.Id==id);if(index<0)return;
-        items[index]=update(items[index]);if(selected?.Id==id)selected=items[index];if(persist)SaveHistory();if(!closing){RefreshProgressWindow(id);if(!hidden)Refresh();else UpdateTray();}
+        items[index]=update(items[index]);if(selected?.Id==id)selected=items[index];if(persist)SaveHistory();if(!closing){RefreshProgressWindow(id);if(hidden)UpdateTray();
+            else if(!persist&&items[index].State==TransferState.Downloading&&sort is not ("Size" or "Progress"))
+            {
+                if(rowUpdates.TryGetValue(id,out var paint))paint(items[index]);
+                if(selected?.Id==id)RefreshInspector();
+                RefreshFooter();
+            }
+            else Refresh();}
     }
     static string Category(string name)=>Path.GetExtension(name).ToLowerInvariant() switch
     {

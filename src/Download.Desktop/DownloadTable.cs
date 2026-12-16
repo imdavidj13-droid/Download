@@ -93,10 +93,11 @@ public sealed partial class MainWindow
         pill.Children.Add(Glyph(Symbol(state),color,12));pill.Children.Add(T(state,color,12,600));
         return new Border{Child=pill,Padding=new Thickness(4,5,4,5),CornerRadius=new CornerRadius(14),Background=Wash(color,Dark?(byte)37:(byte)25),VerticalAlignment=VerticalAlignment.Center};
     }
+    readonly Dictionary<Guid,Action<DownloadItem>> rowUpdates=new();
     void RefreshRows()
     {
         var visible=VisibleItems().ToArray();
-        rows.Children.Clear();
+        rows.Children.Clear();rowUpdates.Clear();
         if(!cards)
         {
             var header=TableGrid();header.Height=41;header.Background=B("surface");header.CornerRadius=new CornerRadius(9,9,0,0);
@@ -129,20 +130,30 @@ public sealed partial class MainWindow
             grid.BorderThickness=new Thickness(0,0,0,1);grid.BorderBrush=B("border");
             Put(grid,Mark(marked.Contains(job.Id),"Select "+job.Name,()=>{
                 if(!marked.Add(job.Id))marked.Remove(job.Id);
-                selected=job;Refresh();
+                selected=items.FirstOrDefault(x=>x.Id==job.Id);Refresh();
             }));
             var title=Columns(41,-1);Put(title,TypeIcon(job,32));
             var info=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             info.Children.Add(T(job.Name,"text",13.5,active?(ushort)600:(ushort)500));
             if(cards)info.Children.Add(T(job.QueueName+" · "+job.Category,"mutedText",12));
             Put(title,info,1);Put(grid,title,1);
-            Put(grid,T(job.Size,"text",12.5),2);Put(grid,Progress(job),3);
-            Put(grid,T(job.Speed,"text",12.5),4);Put(grid,T(job.Remaining,"mutedText",12.5),5);Put(grid,Badge(job),6);
-            var target=Tap(new Grid(),job.Name,()=>{selected=job;marked.Clear();marked.Add(job.Id);Refresh();},null,0);
+            var size=T(job.Size,"text",12.5);
+            var speed=T(job.Speed,"text",12.5);
+            var eta=T(job.Remaining,"mutedText",12.5);
+            var meter=new Border{Child=Progress(job)};
+            Put(grid,size,2);Put(grid,meter,3);Put(grid,speed,4);Put(grid,eta,5);Put(grid,Badge(job),6);
+            var target=Tap(new Grid(),job.Name,()=>{selected=items.FirstOrDefault(x=>x.Id==job.Id);marked.Clear();marked.Add(job.Id);Refresh();},null,0);
             target.HorizontalAlignment=HorizontalAlignment.Stretch;target.VerticalAlignment=VerticalAlignment.Stretch;
             target.DoubleTapped+=(_,_)=>ShowProgress(job.Id);
             AutomationProperties.SetName(target,$"{job.Name}, {job.State}, {job.Progress}%");
             Grid.SetColumnSpan(target,6);Put(grid,target,1);
+            int percent=job.Progress;
+            rowUpdates[job.Id]=current=>{
+                size.Text=current.Size;speed.Text=current.Speed;eta.Text=current.Remaining;
+                if(percent==current.Progress)return;
+                meter.Child=Progress(current);percent=current.Progress;
+                AutomationProperties.SetName(target,$"{current.Name}, {current.State}, {percent}%");
+            };
             rows.Children.Add(grid);
         }
     }
