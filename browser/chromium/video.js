@@ -2,7 +2,11 @@
 (()=>{
   const known=new Map(), protectedPlayers=new WeakSet();
   let diagnostics=false;
-  let family=null;
+  let family=null,menuVideo=null,menuIdentity=null;
+  const associations=new WeakMap();
+  const observedTiming=new Map();
+  const sourceTTL=30*60*1000;
+  try{performance.setResourceTimingBufferSize(2000);}catch{}
   const reasons=new WeakMap();
   const xSite=["x.com","twitter.com","www.x.com","www.twitter.com"].includes(location.hostname);
   let types=[],enabled=false,excluded=[],network=true,candidates=[],scheduled=false,menu=null,loading=false;
@@ -17,64 +21,88 @@
     if(protectedVideo(v))return null;
     const u=LumenMedia.safeUrl(v.currentSrc||v.src||"");
     if(!u||excluded.some(h=>u.hostname===h||u.hostname.endsWith("."+h))||types.includes(/\.([a-z0-9]+)$/i.exec(u.pathname)?.[1]?.toLowerCase()))return null;
-    const kind=LumenMedia.classify(u.href,[],"media");
+    const kind=LumenMedia.classify(u.href,[],"media")||candidates.find(c=>c.url===u.href&&c.kind==="direct");
     return kind?{url:u.href,...kind,name:LumenMedia.label(u.href,kind.format)+(v.videoHeight&&kind.kind==="direct"?" · "+v.videoWidth+"×"+v.videoHeight:""),network:false}:null;
   }
   function excludedHere(){return excluded.some(h=>location.hostname===h||location.hostname.endsWith("."+h));}
-  function closeMenu(){menu?.remove();menu=null;}
+  function closeMenu(){menu?.remove();menu=null;menuVideo=null;menuIdentity=null;}
   async function fetchCandidates(){
     if(loading||!enabled||!network||excludedHere()){if(!enabled||!network||excludedHere())candidates=[];return;}
     loading=true;
-    try{const list=await chrome.runtime.sendMessage({action:"candidates"});candidates=Array.isArray(list)?list:[];}catch{candidates=[];}
+    try{const list=await chrome.runtime.sendMessage({action:"candidates"});if(Array.isArray(list))candidates=list;}catch{/* A sleeping worker is not proof that a known source vanished. */}
     finally{loading=false;schedule();}
   }
   function visible(v){const r=v.getBoundingClientRect();return r.width>=140&&r.height>=80&&r.bottom>40&&r.top<innerHeight-40&&r.right>0&&r.left<innerWidth;}
   function posterKey(v){
-    const own=LumenMedia.xMediaKey(v.poster);
+    const own=LumenMedia.xMediaKey(v.poster)||LumenMedia.xMediaKey(v.getAttribute("poster"))||LumenMedia.xMediaKey(v.currentSrc);
     if(own)return own;
     const container=v.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]');
     if(!container)return null;
-    const keys=new Set([...container.querySelectorAll("img")].map(img=>LumenMedia.xMediaKey(img.currentSrc||img.src)).filter(Boolean));
-    return keys.size===1?[...keys][0]:null;
+    const urls=[];
+    for(const img of container.querySelectorAll("img"))urls.push(img.currentSrc,img.src);
+    // Some X layouts use a poster background instead of an img element.
+    for(const node of [container,...container.querySelectorAll('[style*="background-image"]')]){
+      const css=node.style.backgroundImage;
+      for(const match of css.matchAll(/url\(["']?([^"')]+)["']?\)/g))urls.push(match[1]);
+    }
+    return LumenMedia.uniqueXMediaKey(urls);
+  }
+  function identity(v){return JSON.stringify([location.origin,v.currentSrc||v.src||"",posterKey(v)]);}
+  function allowedSource(c){
+    const url=LumenMedia.safeUrl(c.url);
+    return url&&!excluded.some(h=>url.hostname===h||url.hostname.endsWith("."+h))&&
+      !types.includes(/\.([a-z0-9]+)$/i.exec(url.pathname)?.[1]?.toLowerCase());
   }
   function timingSources(){
     if(!xSite)return [];
-    return performance.getEntriesByType("resource").slice(-400).flatMap(entry=>{
-      if(!LumenMedia.xMediaKey(entry.name)||entry.responseStatus>=400)return [];
-      if(/\/(?:aud|audio)\//i.test(new URL(entry.name).pathname))return [];
+    const now=Date.now();
+    for(const entry of performance.getEntriesByType("resource")){
+      if(!LumenMedia.xMediaKey(entry.name)||entry.responseStatus>=400||!LumenMedia.isXVideoSource(entry.name))continue;
       const type=LumenMedia.classify(entry.name,[],"xmlhttprequest");
-      const url=LumenMedia.safeUrl(entry.name);
-      if(!type||!url||excluded.some(h=>url.hostname===h||url.hostname.endsWith("."+h))||
-          types.includes(/\.([a-z0-9]+)$/i.exec(url.pathname)?.[1]?.toLowerCase()))return [];
-      return [{url:entry.name,...type,timing:true}];
-    });
+      if(!type||!allowedSource({url:entry.name}))continue;
+      // Use the original request timestamp; polling must not renew old URLs.
+      const seen=performance.timeOrigin+entry.startTime;
+      if(now-seen<sourceTTL)observedTiming.set(entry.name,{url:entry.name,...type,timing:true,seen});
+    }
+    for(const [url,item] of observedTiming)if(now-item.seen>=sourceTTL||!allowedSource(item))observedTiming.delete(url);
+    while(observedTiming.size>256)observedTiming.delete(observedTiming.keys().next().value);
+    return [...observedTiming.values()];
   }
   function sources(v){
-    if(protectedVideo(v))return [];
+    if(protectedVideo(v)){associations.delete(v);return [];}
     const own=direct(v);
-    if(own)return [{...own,bytes:candidates.find(c=>c.url===own.url)?.bytes}];
-    if(!network||v.paused||v.ended||!(v.currentSrc.startsWith("blob:")||workerMedia(v)))return [];
-    const players=[...document.querySelectorAll("video")].filter(player=>player.isConnected);
+    if(own)return [{...own,network:!!own.network,bytes:candidates.find(c=>c.url===own.url)?.bytes}];
+    if(!network)return [];
+    const id=identity(v);
+    const previous=associations.get(v);
+    if(previous&&previous.identity!==id)associations.delete(v);
     if(xSite){
       const key=posterKey(v);
-      const found=[...candidates.filter(c=>!/\/(?:aud|audio)\//i.test(new URL(c.url).pathname)).map(c=>({...c,network:true})),...timingSources()];
-      // Multiple timeline items may play or prefetch concurrently. The poster
-      // and the CDN path share the media ID for this particular player.
-      if(key)return [...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key).reverse().map(c=>[c.url,c])).values()];
-      return [];
+      // Exact media IDs are sufficient even when the player has paused, ended
+      // or is waiting for metadata. Never guess from unrelated timeline posts.
+      if(!key)return [];
+      const found=[...timingSources(),...candidates.filter(c=>LumenMedia.isXVideoSource(c.url)).map(c=>({...c,network:true}))];
+      return [...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key&&allowedSource(c)).map(c=>[c.url,c])).values()];
     }
+    if(!(v.currentSrc.startsWith("blob:")||workerMedia(v)))return [];
+    const players=[...document.querySelectorAll("video")].filter(player=>player.isConnected);
     if(players.length!==1)return [];
-    const manifests=candidates.filter(c=>c.kind!=="direct");
-    // A lone blob player and a lone manifest can be associated. For ambiguous
-    // pages use the player's own direct URL, or a known media identifier.
-    if(manifests.length===1)return [{...manifests[0],network:true}];
-    if(manifests.length<2||manifests.length>6)return [];
-    const signature=JSON.stringify([location.href,v.currentSrc,...manifests.map(source=>source.url).sort()]);
-    if(family?.signature!==signature||family.video!==v){
-      family={video:v,signature,items:[]};
-      void resolveFamily(family,manifests);
+    const manifests=candidates.filter(c=>c.kind!=="direct"&&allowedSource(c));
+    let result=[];
+    if(manifests.length===1)result=[{...manifests[0],network:true}];
+    else if(manifests.length>=2&&manifests.length<=6){
+      const signature=JSON.stringify([location.href,v.currentSrc,...manifests.map(source=>source.url).sort()]);
+      if(family?.signature!==signature||family.video!==v){
+        family={video:v,signature,items:[]};
+        void resolveFamily(family,manifests);
+      }
+      result=family.items;
     }
-    return family.items;
+    if(result.length){associations.set(v,{identity:id,urls:result});return result;}
+    // A temporarily empty cache must not link a recycled player to old media.
+    // Reuse only still-observed URLs for the unchanged single player.
+    const saved=associations.get(v);
+    return saved?.identity===id?saved.urls.filter(c=>manifests.some(m=>m.url===c.url)):[];
   }
   function metadata(seconds,bytes,estimated){
     const parts=[];
@@ -126,7 +154,7 @@
     const r=button.getBoundingClientRect();
     panel.style.left=Math.max(4,Math.min(innerWidth-294,r.right-290))+"px";
     panel.style.top=Math.max(4,Math.min(innerHeight-325,r.bottom+5))+"px";
-    shadow.append(panel);menu=panel;
+    shadow.append(panel);menu=panel;menuVideo=video;menuIdentity=identity(video);
     const rows=[], seen=new Map();
     let failure="", masterLoaded=false;
     const depth=item=>new URL(item.url).pathname.split("/").length;
@@ -188,8 +216,8 @@
       const list=sources(v);
       const reason=!enabled?"Floating button disabled":excludedHere()?"Website excluded":
         protectedVideo(v)?"Protected media or unsupported live object":document.fullscreenElement?"Fullscreen hides the overlay":
-        !visible(v)?"Player outside the visible area":!v.readyState?"Waiting for video metadata":
-        !network&&!direct(v)?"Network detection disabled":v.paused&&!direct(v)?"Play the video to associate its requests":
+        !visible(v)?"Player outside the visible area":!v.readyState&&!list.length?"Waiting for video metadata":
+        !network&&!direct(v)?"Network detection disabled":
         list.length?(reasons.get(v)||list.length+" associated sources. Open the button to check qualities."):
         xSite&&!posterKey(v)?"Missing X player media ID":candidates.length?"Requests seen, but no unique source matches this player":"No supported media requests observed";
       return "Video "+(index+1)+": "+reason+(list.length?"\n"+list.map(item=>item.url).join("\n"):"");
@@ -201,8 +229,9 @@
     const allowed=enabled&&!excludedHere()&&!document.fullscreenElement;
     for(const [v,b] of known)if(!v.isConnected||!allowed||!visible(v)||!sources(v).length){b.remove();known.delete(v);}
     if(!allowed){closeMenu();return;}
+    if(menuVideo&&(!menuVideo.isConnected||!visible(menuVideo)||protectedVideo(menuVideo)||identity(menuVideo)!==menuIdentity||!sources(menuVideo).length))closeMenu();
     for(const v of document.querySelectorAll("video")){
-      if(!visible(v)||!sources(v).length||v.readyState===0||protectedVideo(v))continue;
+      if(!visible(v)||!sources(v).length||protectedVideo(v))continue;
       let b=known.get(v);
       if(!b){
         b=document.createElement("button");b.className="anchor";b.type="button";b.textContent="↓ Download video";
@@ -211,23 +240,31 @@
       }
       const r=v.getBoundingClientRect();b.style.top=Math.max(4,r.top+8)+"px";b.style.left=Math.max(4,Math.min(innerWidth-160,r.right-156))+"px";
     }
+    if(menu&&menuVideo&&known.has(menuVideo)){
+      const r=known.get(menuVideo).getBoundingClientRect();
+      menu.style.left=Math.max(4,Math.min(innerWidth-294,r.right-290))+"px";
+      menu.style.top=Math.max(4,Math.min(innerHeight-325,r.bottom+5))+"px";
+    }
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
-  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];family=null;schedule();fetchCandidates();}
+  function updateSettings(s){diagnostics=s.diagnostics===true;types=s.excludedTypes||[];enabled=s.videoButton!==false;network=s.networkDetection!==false;excluded=Array.isArray(s.excludedHosts)?s.excludedHosts:[];closeMenu();candidates=[];observedTiming.clear();family=null;schedule();fetchCandidates();}
   const defaults={diagnostics:false,videoButton:true,networkDetection:true,excludedHosts:[],excludedTypes:[]};
   chrome.storage.local.get(defaults).then(updateSettings);
   chrome.storage.onChanged.addListener((changes,area)=>{if(area!=="local")return;if("diagnostics" in changes)diagnostics=changes.diagnostics.newValue===true;
-    if(Object.keys(changes).some(key=>key!=="diagnostics"))chrome.storage.local.get(defaults).then(updateSettings);});
+    if(Object.keys(changes).some(key=>["videoButton","networkDetection","excludedHosts","excludedTypes"].includes(key)))chrome.storage.local.get(defaults).then(updateSettings);});
   chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(message?.action==="mediaChanged")fetchCandidates();
     if(message?.action==="diagnosePlayers"&&sender.id===chrome.runtime.id){reply(diagnose());}
   });
-  document.addEventListener("encrypted",e=>{if(e.target instanceof HTMLMediaElement){protectedPlayers.add(e.target);closeMenu();schedule();}},true);
-  for(const event of ["play","playing","loadedmetadata","pause","emptied","ended"])document.addEventListener(event,()=>{closeMenu();schedule();if(event==="play"||event==="playing"||event==="loadedmetadata")fetchCandidates();},true);
-  new MutationObserver(records=>{if(records.some(r=>r.target!==root))schedule();}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["src"]});
-  addEventListener("scroll",()=>{closeMenu();schedule();},{capture:true,passive:true});
-  addEventListener("resize",()=>{closeMenu();schedule();},{passive:true});
+  document.addEventListener("encrypted",e=>{if(e.target instanceof HTMLMediaElement){protectedPlayers.add(e.target);associations.delete(e.target);if(menuVideo===e.target)closeMenu();schedule();}},true);
+  for(const event of ["play","playing","loadedmetadata","pause","emptied","ended","durationchange"])document.addEventListener(event,e=>{
+    if(event==="emptied"){associations.delete(e.target);if(menuVideo===e.target)closeMenu();}
+    schedule();if(["play","playing","loadedmetadata","durationchange"].includes(event))fetchCandidates();
+  },true);
+  new MutationObserver(records=>{if(records.some(r=>r.target!==root))schedule();}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["src","poster","style"]});
+  addEventListener("scroll",schedule,{capture:true,passive:true});
+  addEventListener("resize",schedule,{passive:true});
   document.addEventListener("fullscreenchange",()=>{closeMenu();schedule();});
-  setInterval(()=>{if(enabled&&document.querySelector("video"))fetchCandidates();},5000);
+  setInterval(()=>{if(enabled&&document.querySelector("video")){schedule();fetchCandidates();}},2000);
   schedule();
 })();
