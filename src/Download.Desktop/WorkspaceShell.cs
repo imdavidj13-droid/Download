@@ -10,6 +10,7 @@ namespace Download.Desktop;
 public sealed partial class MainWindow
 {
     readonly HashSet<Guid> marked=new();
+    bool roomy;
     Grid workspace=new(),toolbar=new();
     StackPanel filters=new(),footer=new();
     FrameworkElement rail=null!,inspector=null!,brand=null!;
@@ -19,6 +20,7 @@ public sealed partial class MainWindow
     static readonly string[] Categories=["Videos","Documents","Software","Music","Archives","Images","Other"];
     void BuildShell()
     {
+        roomy=false;
         root=new Grid{Background=B("window"),RequestedTheme=Dark?ElementTheme.Dark:ElementTheme.Light};
         root.RowDefinitions.Add(new(){Height=GridLength.Auto});
         root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
@@ -102,7 +104,21 @@ public sealed partial class MainWindow
         Put(workspace,inspector,2);Put(root,workspace,0,1);
         footer=Horizontal(14);
         Put(root,new Border{Child=Across(footer),Background=B("surface"),Padding=new Thickness(18,8,18,8)},0,2);
-        root.SizeChanged+=(_,e)=>Fit(e.NewSize.Width);
+        root.SizeChanged+=(_,e)=>{
+            Fit(e.NewSize.Width);
+            bool next=e.NewSize.Width>=1400&&e.NewSize.Height>=880;
+            if(roomy==next)return;
+            roomy=next;
+            tools.Spacing=roomy?17:4;
+            foreach(var command in tools.Children.OfType<Button>())command.MinWidth=roomy?78:60;
+            add.Width=roomy?147:double.NaN;
+            more.Width=roomy?42:double.NaN;
+            toolbar.Padding=new Thickness(18,roomy?8:0,18,roomy?17:10);
+            workspace.Margin=new Thickness(12,roomy?18:12,12,roomy?16:12);
+            footer.Spacing=roomy?32:14;
+            details.Spacing=roomy?10:6;
+            Refresh();
+        };
         Content=root;SetTitleBar(drag);Fit(root.ActualWidth);Refresh();
     }
     static ScrollViewer Across(UIElement content)=>new(){Content=content,HorizontalScrollMode=ScrollMode.Enabled,
@@ -113,11 +129,11 @@ public sealed partial class MainWindow
         var info=showInspector&&width>=(sidebar?1170:980);
         rail.Visibility=sidebar?Visibility.Visible:Visibility.Collapsed;
         inspector.Visibility=info?Visibility.Visible:Visibility.Collapsed;
-        workspace.ColumnDefinitions[0].Width=new GridLength(sidebar?Math.Clamp(width*.157,196,230):0);
-        workspace.ColumnDefinitions[2].Width=new GridLength(info?Math.Clamp(width*.241,275,356):0);
-        toolbar.ColumnDefinitions[0].Width=new GridLength(width<930?0:Math.Clamp(width*.17,213,254));
+        workspace.ColumnDefinitions[0].Width=new GridLength(sidebar?Math.Clamp(width*.157,196,250):0);
+        workspace.ColumnDefinitions[2].Width=new GridLength(info?Math.Clamp(width*.247,275,395):0);
+        toolbar.ColumnDefinitions[0].Width=new GridLength(width<930?0:Math.Clamp(width*.17,213,274));
         brand.Visibility=width<930?Visibility.Collapsed:Visibility.Visible;
-        toolbar.ColumnDefinitions[2].Width=new GridLength(Math.Clamp(width*.195,145,305));
+        toolbar.ColumnDefinitions[2].Width=new GridLength(Math.Clamp(width*(width<1150?.185:.211),145,345));
     }
     void SetFilter(string key){filter=key;marked.Clear();selected=VisibleItems().FirstOrDefault();Refresh();jobScroll.ChangeView(null,0,null);}
     DownloadItem[] Targets()=>marked.Count>0?items.Where(i=>marked.Contains(i.Id)).ToArray():selected==null?[]:[selected];

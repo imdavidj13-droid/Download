@@ -15,13 +15,13 @@ public sealed partial class MainWindow
         {
             var content=Columns(24,-1,0);
             Put(content,Glyph(glyph,tone,16));
-            Put(content,T(label,"text",13.5,selectedLink?(ushort)600:(ushort)400),1);
+            Put(content,T(label,"text",roomy?15:13.5,selectedLink?(ushort)600:(ushort)400),1);
             if(count.HasValue)
                 Put(content,new Border{Child=T(count.Value.ToString(),"text",12,600),CornerRadius=new CornerRadius(7),
                     Background=Wash(tone,Dark?(byte)50:(byte)30),Padding=new Thickness(8,1,8,2)},2);
             var button=Tap(content,label,handler,selectedLink?"selection":null);
             button.HorizontalAlignment=HorizontalAlignment.Stretch;button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-            button.MinHeight=32;
+            button.MinHeight=roomy?37:32;
             nav.Children.Add(button);
         }
         void Heading(string text)
@@ -54,8 +54,8 @@ public sealed partial class MainWindow
             bool all=name=="All downloads",active=filter==name;
             if(!all)Link(name,Symbol(name),()=>SetFilter(name),active,items.Count(i=>i.Category==name),Hue(name));
             var key=all?"All":name;
-            var tag=Tap(Pair(all?"\uECA5":Symbol(name),key,"text",13,active?"accent":Hue(name)),key,()=>SetFilter(name),active?"selection":"surface",10);
-            tag.Height=38;tag.CornerRadius=new CornerRadius(13);
+            var tag=Tap(Pair(all?"\uECA5":Symbol(name),key,"text",roomy?14:13,active?"accent":Hue(name)),key,()=>SetFilter(name),active?"selection":"surface",roomy?13:10);
+            tag.Height=roomy?45:38;tag.CornerRadius=new CornerRadius(13);
             if(active){tag.BorderThickness=new Thickness(1);tag.BorderBrush=B("accent");}
             filters.Children.Add(tag);
         }
@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         var content=Columns(-1,39);
         content.ColumnSpacing=6;
         string tone=item.State==TransferState.Downloading?"accent":Hue(item.State.ToString());
-        var track=new Grid{Height=10,Background=B("progressTrack"),CornerRadius=new CornerRadius(6),VerticalAlignment=VerticalAlignment.Center};
+        var track=new Grid{Height=roomy?13:10,Background=B("progressTrack"),CornerRadius=new CornerRadius(6),VerticalAlignment=VerticalAlignment.Center};
         track.ColumnDefinitions.Add(new(){Width=new GridLength(item.Progress,GridUnitType.Star)});
         track.ColumnDefinitions.Add(new(){Width=new GridLength(100-item.Progress,GridUnitType.Star)});
         if(item.Progress>0)Put(track,new Border{Background=Blend(tone,Dark&&item.State==TransferState.Downloading?"#8E50F6":tone),CornerRadius=new CornerRadius(6)});
@@ -100,7 +100,7 @@ public sealed partial class MainWindow
         rows.Children.Clear();rowUpdates.Clear();
         if(!cards)
         {
-            var header=TableGrid();header.Height=41;header.Background=B("surface");header.CornerRadius=new CornerRadius(9,9,0,0);
+            var header=TableGrid();header.Height=roomy?49:41;header.Background=B("surface");header.CornerRadius=new CornerRadius(9,9,0,0);
             bool all=visible.Length>0&&visible.All(i=>marked.Contains(i.Id));
             Put(header,Mark(all,"Select all visible",()=>{
                 marked.Clear();if(!all)foreach(var i in visible)marked.Add(i.Id);Refresh();
@@ -125,21 +125,21 @@ public sealed partial class MainWindow
         foreach(var job in visible)
         {
             bool active=selected?.Id==job.Id;
-            var grid=TableGrid();grid.MinHeight=cards?76:theme.Current.Density=="compact"?55:65;
+            var grid=TableGrid();grid.MinHeight=cards?76:roomy?65:theme.Current.Density=="compact"?55:65;
             grid.Background=active?B("selection"):Wash("surface",190);grid.CornerRadius=new CornerRadius(active||cards?9:0);
             grid.BorderThickness=new Thickness(0,0,0,1);grid.BorderBrush=B("border");
             Put(grid,Mark(marked.Contains(job.Id),"Select "+job.Name,()=>{
                 if(!marked.Add(job.Id))marked.Remove(job.Id);
                 selected=items.FirstOrDefault(x=>x.Id==job.Id);Refresh();
             }));
-            var title=Columns(41,-1);Put(title,TypeIcon(job,32));
+            var title=Columns(roomy?50:41,-1);Put(title,TypeIcon(job,roomy?36:32));
             var info=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-            info.Children.Add(T(job.Name,"text",13.5,active?(ushort)600:(ushort)500));
+            info.Children.Add(T(job.Name,"text",roomy?14:13.5,active?(ushort)600:(ushort)500));
             if(cards)info.Children.Add(T(job.QueueName+" · "+job.Category,"mutedText",12));
             Put(title,info,1);Put(grid,title,1);
-            var size=T(job.Size,"text",12.5);
-            var speed=T(job.Speed,"text",12.5);
-            var eta=T(job.Remaining,"mutedText",12.5);
+            var size=T(job.Size,"text",roomy?14:12.5);
+            var speed=T(job.Speed,"text",roomy?14:12.5);
+            var eta=T(job.Media==null?job.Remaining:"—","mutedText",12.5);
             var meter=new Border{Child=Progress(job)};
             Put(grid,size,2);Put(grid,meter,3);Put(grid,speed,4);Put(grid,eta,5);Put(grid,Badge(job),6);
             var target=Tap(new Grid(),job.Name,()=>{selected=items.FirstOrDefault(x=>x.Id==job.Id);marked.Clear();marked.Add(job.Id);Refresh();},null,0);
@@ -149,7 +149,7 @@ public sealed partial class MainWindow
             Grid.SetColumnSpan(target,6);Put(grid,target,1);
             int percent=job.Progress;
             rowUpdates[job.Id]=current=>{
-                size.Text=current.Size;speed.Text=current.Speed;eta.Text=current.Remaining;
+                size.Text=current.Size;speed.Text=current.Speed;eta.Text=current.Media==null?current.Remaining:"—";
                 if(percent==current.Progress)return;
                 meter.Child=Progress(current);percent=current.Progress;
                 AutomationProperties.SetName(target,$"{current.Name}, {current.State}, {percent}%");

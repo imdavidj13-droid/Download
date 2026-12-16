@@ -40,13 +40,13 @@ public sealed partial class MainWindow
         var header=Columns(52,-1);header.Margin=new Thickness(0,5,0,9);
         Put(header,TypeIcon(item,40));
         var titles=new StackPanel{Spacing=4,VerticalAlignment=VerticalAlignment.Center};
-        var name=T(item.Name,"text",15,600);ToolTipService.SetToolTip(name,item.Name);
+        var name=T(item.Name,"text",roomy?17:15,600);ToolTipService.SetToolTip(name,item.Name);
         titles.Children.Add(name);
         var format=Path.GetExtension(item.Name).TrimStart('.').ToUpperInvariant();
         titles.Children.Add(T(item.Category+(format.Length==0?"":"  ·  "+format),"mutedText",12));
         Put(header,titles,1);details.Children.Add(header);
         bool local=item.State==TransferState.Completed&&item.Destination!=null&&File.Exists(item.Destination);
-        var artwork=new Grid{Height=155,CornerRadius=new CornerRadius(11),Background=Blend("raised","selection")};
+        var artwork=new Grid{Height=roomy?200:155,CornerRadius=new CornerRadius(11),Background=Blend("raised","selection")};
         var empty=new StackPanel{Spacing=12,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
         empty.Children.Add(TypeIcon(item,54));
         empty.Children.Add(T(local?"Preview file":item.State==TransferState.Downloading?"Downloading  ·  "+item.Progress+"%":item.State.ToString(),"text",13,600));
@@ -70,14 +70,14 @@ public sealed partial class MainWindow
         details.Children.Add(artwork);
         void Field(string glyph,string label,string value,Button? action=null)
         {
-            var line=Columns(24,74,-1,0);line.MinHeight=32;line.BorderBrush=B("border");line.BorderThickness=new Thickness(0,0,0,1);
-            Put(line,Glyph(glyph,"mutedText",14));Put(line,T(label,"text",12.5),1);
-            var text=T(value,action!=null?Hue("Downloading"):"mutedText",12.5);
+            var line=Columns(24,74,-1,0);line.MinHeight=roomy?35:32;line.BorderBrush=B("border");line.BorderThickness=new Thickness(0,0,0,1);
+            Put(line,Glyph(glyph,"mutedText",14));Put(line,T(label,"text",roomy?14:12.5),1);
+            var text=T(value,action!=null?Hue("Downloading"):"mutedText",roomy?14:12.5);
             ToolTipService.SetToolTip(text,value);Put(line,text,2);
             if(action!=null)Put(line,action,3);
             details.Children.Add(line);
         }
-        Field("\uEEDA","Size",item.Size);
+        Field("\uE7B8","Size",item.Size);
         if(Uri.TryCreate(item.Source,UriKind.Absolute,out var source))
             Field("\uE71B","URL",source.Host,Tap(Glyph("\uE8C8","mutedText",14),"Copy full URL",()=>{
                 var package=new DataPackage();package.SetText(item.Source);Clipboard.SetContent(package);
@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         void Control(int col,string icon,string label,Action command,string tone="text")
         {
             var b=Tap(Pair(icon,label,tone,12),label,command,"raised",4);
-            b.HorizontalAlignment=HorizontalAlignment.Stretch;b.Height=36;Put(buttons,b,col);
+            b.HorizontalAlignment=HorizontalAlignment.Stretch;b.Height=roomy?41:36;Put(buttons,b,col);
         }
         if(local)Control(0,"\uE8A7","Preview",()=>_=PreviewFile(item.Destination!));
         else if(item.State==TransferState.Downloading)Control(0,"\uE769","Pause",()=>ChangeTransferState(item.Id,TransferState.Paused));
