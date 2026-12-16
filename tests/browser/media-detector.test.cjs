@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {classify,safeUrl,label,xMediaKey,progressiveX}=require("../../browser/chromium/media-detector.js");
+const {classify,safeUrl,label,xMediaKey,progressiveX,uniqueXMediaKey,isXVideoSource}=require("../../browser/chromium/media-detector.js");
 assert.equal(classify("https://cdn.example/video.mp4?token=example",[],"media").format,"MP4");
 assert.equal(classify("https://cdn.example/video?id=1",[{name:"Content-Type",value:"video/webm; charset=binary"}],"media").format,"WebM");
 assert.equal(classify("https://cdn.example/master.m3u8",[],"xmlhttprequest").kind,"hls");
@@ -16,6 +16,12 @@ assert.equal(xMediaKey("https://pbs.twimg.com/ext_tw_video_thumb/123/pu/img/post
 assert.equal(xMediaKey("https://pbs.twimg.com/amplify_video_thumb/123/img/poster.jpg")===xMediaKey(xMovie),false);
 assert.equal(progressiveX("https://video.twimg.com/ext_tw_video/123/pu/vid/avc1/1280x720/chunk/init.mp4"),false);
 assert.equal(classify("https://video.twimg.com/ext_tw_video/123/pu/vid/avc1/1280x720/chunk/init.mp4",[],"media"),null);
+const poster="https://pbs.twimg.com/ext_tw_video_thumb/123/pu/img/poster.jpg";
+assert.equal(uniqueXMediaKey([poster,poster+"?name=small",xMovie]),"ext_tw_video:123");
+assert.equal(uniqueXMediaKey([poster,"https://pbs.twimg.com/ext_tw_video_thumb/456/pu/img/poster.jpg"]),null);
+assert.equal(isXVideoSource("https://video.twimg.com/ext_tw_video/123/pu/pl/master.m3u8"),true);
+assert.equal(isXVideoSource("https://video.twimg.com/ext_tw_video/123/pu/pl/aud/audio.m3u8"),false);
+assert.equal(isXVideoSource(poster),false);
 console.log("Media classification and X media ID tests passed.");
 
 // Exercise the real worker with mocked browser events and a native host spy.
