@@ -56,10 +56,10 @@ public sealed partial class MainWindow
         // Prefix all remote names to avoid reserved Windows device names.
         return "download-"+(string.IsNullOrWhiteSpace(name)?"file":name);
     }
-    async Task AddUrl()
+    async Task AddUrl(string? browserUrl=null)
     {
-        var input=new TextBox{PlaceholderText="https://example.com/file.zip"};
-        var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title="Add download",Content=input,PrimaryButtonText="Add",CloseButtonText="Cancel"};
+        var input=new TextBox{PlaceholderText="https://example.com/file.zip",Text=browserUrl??""};
+        var dialog=new ContentDialog{XamlRoot=root.XamlRoot,Title=browserUrl is null?"Add download":"Confirm browser download",Content=input,PrimaryButtonText="Add",CloseButtonText="Cancel"};
         if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
         if(!Uri.TryCreate(input.Text.Trim(),UriKind.Absolute,out var uri)||uri.Scheme is not ("http" or "https")||uri.UserInfo.Length>0)
         {await Notice("Invalid URL","Enter an HTTP or HTTPS URL without embedded credentials.");return;}
