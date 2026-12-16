@@ -70,6 +70,8 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
         catch (IOException) { return false; }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
         if (manifest is null || manifest.Count < 2) return false;
+        if (Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Unexpected segment directory reparse point.");
         Manifest? old = null;
         try { if (File.Exists(ManifestPath)) old = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(ManifestPath)); }
         catch (JsonException) { }
@@ -143,7 +145,7 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
             return false;
         }
         token.ThrowIfCancellationRequested();
-        // Assemble in the same directory as the destination, then rename atomically.
+        // Assemble on the same volume as the destination, then rename atomically.
         string assembled = Path.Combine(directory, "assembled.tmp");
         await using (var output = new FileStream(assembled, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, true))
         {
