@@ -35,7 +35,8 @@ public sealed partial class MainWindow
         if(win.AppWindow.Presenter is OverlappedPresenter presenter){presenter.IsAlwaysOnTop=true;presenter.IsMaximizable=false;}
         var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool accepted=false,closed=false,busy=false;
-        win.Closed+=(_,_)=>{closed=true;browserDownloadWindow=null;completion.TrySetResult(accepted);};
+        using var windowLifetime=CancellationTokenSource.CreateLinkedTokenSource(deadline,browserLifetime?.Token??CancellationToken.None);
+        win.Closed+=(_,_)=>{closed=true;windowLifetime.Cancel();browserDownloadWindow=null;completion.TrySetResult(accepted);};
         var panel=new StackPanel{Spacing=12,Padding=new Thickness(22),Background=B("window"),RequestedTheme=theme.Current.Base=="dark"?ElementTheme.Dark:ElementTheme.Light};
         var heading=T(stream?"Download video":"Download file","text",21,600);
         panel.Children.Add(heading);
@@ -99,7 +100,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                using var load=CancellationTokenSource.CreateLinkedTokenSource(deadline,browserLifetime?.Token??CancellationToken.None);
+                using var load=CancellationTokenSource.CreateLinkedTokenSource(windowLifetime.Token);
                 load.CancelAfter(TimeSpan.FromSeconds(30));
                 choices=await MediaManifest.Read(uri,settings,load.Token);
                 if(!closed)
