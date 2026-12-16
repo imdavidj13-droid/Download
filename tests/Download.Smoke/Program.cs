@@ -115,6 +115,7 @@ try
         try{await BrowserProtocol.Read<BrowserRequest>(oversized,CancellationToken.None);throw new Exception("Oversized native message accepted.");}catch(FormatException){}
     }
     MediaSmoke.Run();
+    await MediaExportSmoke.Run(folder,settings);
     await SegmentedSmoke.Run(folder,settings);
     Console.WriteLine("Settings, history, HTTP, restart recovery and segmented smoke checks passed.");
 }

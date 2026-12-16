@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lumen Browser Integration",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Automatically detect video sources and send supported files to Lumen.",
   "permissions": [
     "nativeMessaging",
