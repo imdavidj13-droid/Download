@@ -72,6 +72,20 @@ public sealed partial class MainWindow
         {
             var p=preferences.Current;
             deadline.ThrowIfCancellationRequested();
+            if(!stream&&string.IsNullOrEmpty(filename)&&!deadline.CanBeCanceled&&Path.GetExtension(uri.AbsolutePath)=="")
+            {
+                using var probe=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{
+                    UseCookies=false,UseProxy=p.UseSystemProxy||p.ProxyUrl!="",Proxy=p.ProxyUrl==""?null:new System.Net.WebProxy(p.ProxyUrl)}){Timeout=TimeSpan.FromSeconds(5)};
+                using var head=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head,uri);
+                try
+                {
+                    using var response=await probe.SendAsync(head);
+                    var disposition=response.Content.Headers.ContentDisposition;
+                    filename=(disposition?.FileNameStar??disposition?.FileName)?.Trim('"');
+                    stream=response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() is "application/dash+xml" or "application/vnd.apple.mpegurl" or "application/x-mpegurl";
+                }
+                catch(Exception e) when(e is System.Net.Http.HttpRequestException or OperationCanceledException){}
+            }
             var name=SafeName(uri);
             if(!string.IsNullOrWhiteSpace(filename))
             {
@@ -80,7 +94,7 @@ public sealed partial class MainWindow
                     name="download-"+leaf;
             }
             MediaSelection? media=null;
-            if((stream&&input.Text.Trim()==browserUrl)||Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd")
+            if((stream&&(browserUrl==null||input.Text.Trim()==browserUrl))||Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd")
             {
                 var choices=await MediaManifest.Read(uri,p,browserLifetime?.Token??CancellationToken.None);
                 if(closing)return false;

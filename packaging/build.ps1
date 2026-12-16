@@ -46,6 +46,24 @@ foreach($pass in 1,2){
     if($hostInfo.path -ne "$target\browser-host\Lumen.BrowserHost.exe"){throw 'Host path mismatch'}
   }
 }
+dotnet run --no-build --project tests/Download.Smoke/Download.Smoke.csproj -c Release -- --background-ci "$target\Download.exe"
+if($LASTEXITCODE){throw "Background operation failed"}
+$desktop=Start-Process "$target\Download.exe" -PassThru
+try{
+  for($i=0;$i -lt 30;$i++){
+    Start-Sleep -Seconds 1
+    $desktop.Refresh()
+    if($desktop.HasExited){throw "Installed app exited with $($desktop.ExitCode)"}
+    if($desktop.MainWindowHandle -ne 0){break}
+  }
+  if(!$desktop.MainWindowHandle){throw 'No Lumen window'}
+  $second=Start-Process "$target\Download.exe" -PassThru
+  if(!$second.WaitForExit(15000)){throw 'Second instance remained open'}
+  node tests/browser/installed.cjs $target
+  if($LASTEXITCODE){throw 'Native bridge test failed'}
+}finally{
+  if(!$desktop.HasExited){Stop-Process -Id $desktop.Id -Force; $desktop.WaitForExit()}
+}
 Invoke-Setup "$target/unins000.exe" ''
 if((Test-Path "$target/Download.exe") -or (Test-Path $key) -or !(Test-Path "$profileDir/upgrade-check")){throw 'Uninstall verification failed'}
 Get-Item "$dist/LumenSetup.exe","$dist/Lumen-Windows-x64.7z" | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content "$dist/SHA256SUMS.txt" -Encoding ascii

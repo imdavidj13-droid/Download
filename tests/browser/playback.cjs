@@ -38,6 +38,7 @@ async function run(){
     assert(await overlay(),"No overlay on playing blob video");
     console.log("Verified Chromium playback, direct and blob overlays, HLS request detection.");
     try{
+      if(process.env.LUMEN_LIVE_X!=="1")return;
       await page.goto("https://x.com/NASA/status/1592772202289430528",{waitUntil:"domcontentloaded",timeout:30000});
       await page.locator("article video").first().waitFor({timeout:20000});
       await page.locator("article video").first().evaluate(v=>{v.muted=true;return v.play()});
@@ -50,7 +51,7 @@ async function run(){
         const source=urls.find(x=>new URL(x.url).hostname==="video.twimg.com"&&x.kind==="hls");
         if(source)fs.writeFileSync(path.join(process.env.RUNNER_TEMP,"x-source.txt"),source.url);
       }
-    }catch{console.log("X playback unavailable on this runner. No compatibility claim.");}
+    }catch(error){console.log("X playback unavailable:",error.name,error.message.match(/net::ERR_[A-Z_]+/)?.[0]||"no playable public video");}
   }finally{await ctx?.close();server.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

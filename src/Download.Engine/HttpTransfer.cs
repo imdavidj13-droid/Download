@@ -60,7 +60,7 @@ public sealed class HttpTransfer
         var segmented=new SegmentedTransfer(uri,PartialPath,Destination);
         // Existing single-stream checkpoints retain their original resume path.
         // A configured bandwidth cap uses the proven single-stream limiter.
-        if(settings.ConnectionsPerFile>1&&settings.SpeedLimitKiB==0&&RecoverableBytes==0)
+        if((settings.ConnectionsPerFile>1||Directory.Exists(PartialPath+".segments"))&&settings.SpeedLimitKiB==0&&RecoverableBytes==0)
         {
             if(await segmented.TryRunAsync(client,settings,report,cancellation).ConfigureAwait(false))return;
         }

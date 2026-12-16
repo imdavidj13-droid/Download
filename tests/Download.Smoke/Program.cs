@@ -3,6 +3,7 @@ using Download.Engine;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+if(args.Length==2&&args[0]=="--background-ci"){await BackgroundSmoke.Run(args[1]);return;}
 static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
 var folder=Path.Combine(Path.GetTempPath(),"Download-smoke-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(folder);

@@ -10,6 +10,11 @@ namespace Download.Engine;
 // strong validator, effective URI, size and exact range on every response.
 internal sealed class SegmentedTransfer(Uri source, string partialPath, string destination)
 {
+    static async Task<string> Hash(string path,CancellationToken token)
+    {
+        await using var stream=File.OpenRead(path);
+        return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream,token));
+    }
     const long MinimumSegment = 1024 * 1024;
     const long MinimumFile = 8 * MinimumSegment;
     readonly string directory = partialPath + ".segments";
@@ -60,7 +65,9 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
         var probe = new byte[2];
         if (await body.ReadAsync(probe.AsMemory(0, 1), deadline.Token).ConfigureAwait(false) != 1 ||
             await body.ReadAsync(probe.AsMemory(1, 1), deadline.Token).ConfigureAwait(false) != 0) return null;
-        var count = (int)Math.Min(settings.ConnectionsPerFile, total / MinimumSegment);
+        // Large files keep a backlog so idle connections can pick up more work.
+        var count = (int)Math.Min(32,Math.Min(total/MinimumSegment,
+            Math.Max(settings.ConnectionsPerFile,total/(4*MinimumSegment))));
         return new(source.AbsoluteUri, effective.AbsoluteUri, tag!.ToString(), total, count);
     }
     public async Task<bool> TryRunAsync(HttpClient client, DownloadSettings settings, Action<TransferProgress> report, CancellationToken token)
@@ -75,7 +82,7 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
             throw new IOException("Unexpected segment directory reparse point.");
         Manifest? old = null;
         try { if (File.Exists(ManifestPath)) old = JsonSerializer.Deserialize<Manifest>(LocalSecrets.Open(File.ReadAllText(ManifestPath))); }
-        catch (JsonException) { }
+        catch (Exception ex) when(ex is JsonException or FormatException or System.Security.Cryptography.CryptographicException) { }
         if(old is {Count:>=2 and <=32} && (manifest with{Count=old.Count})==old)manifest=old;
         if (!settings.ResumePartial || manifest != old) Discard();
         Directory.CreateDirectory(directory);
@@ -90,7 +97,9 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
         for (int i = 0; i < parts.Length; i++)
         {
             var path = SegmentPath(parts[i]);
-            if (File.Exists(path) && new FileInfo(path).Length == parts[i].Length) counts[i] = parts[i].Length;
+            if (File.Exists(path) && new FileInfo(path).Length == parts[i].Length &&
+                File.Exists(path+".hash") && new FileInfo(path+".hash").Length==64 &&
+                File.ReadAllText(path+".hash")==await Hash(path,token)) counts[i] = parts[i].Length;
             else File.Delete(path);
         }
         long initial = counts.Sum();
@@ -112,6 +121,20 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
             }
         }
         Report(true);
+        int active=0,limit=Math.Min(settings.ConnectionsPerFile,Math.Min(4,parts.Length)),streak=0;
+        var capacity=new object();
+        async Task Reserve()
+        {
+            while(true)
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                lock(capacity)
+                {
+                    if(active<limit){active++;return;}
+                }
+                await Task.Delay(50,linked.Token).ConfigureAwait(false);
+            }
+        }
         async Task Work(Part part)
         {
             if (counts[part.Index] == part.Length) return;
@@ -122,17 +145,27 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
                     Interlocked.Exchange(ref counts[part.Index], 0);
                     try
                     {
-                        await DownloadPart(client, manifest, part, settings, linked.Token, n =>
+                        await Reserve().ConfigureAwait(false);
+                        try
+                        {
+                            await DownloadPart(client, manifest, part, settings, linked.Token, n =>
                         {
                             Interlocked.Exchange(ref counts[part.Index], n);
                             Report();
-                        }).ConfigureAwait(false);
+                            }).ConfigureAwait(false);
+                            lock(capacity)
+                            {
+                                if(++streak>=limit){limit=Math.Min(settings.ConnectionsPerFile,limit+1);streak=0;}
+                            }
+                        }
+                        finally{lock(capacity)active--;}
                         return;
                     }
                     catch (RangeRejectedException) { throw; }
                     catch (Exception e) when (!linked.IsCancellationRequested && attempt < settings.RetryCount &&
                         (e is HttpRequestException || e is IOException || e is OperationCanceledException))
                     {
+                        lock(capacity){limit=Math.Max(1,limit/2);streak=0;}
                         await Task.Delay(TimeSpan.FromSeconds(Math.Min(10, attempt + 1)), linked.Token).ConfigureAwait(false);
                     }
                 }
@@ -210,7 +243,9 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
             output.Flush(true);
         }
         token.ThrowIfCancellationRequested();
+        File.Delete(path+".hash");
         File.Move(temp, path, true);
+        File.WriteAllText(path+".hash",await Hash(path,token).ConfigureAwait(false));
     }
     public void Discard()
     {
@@ -223,6 +258,7 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
             var path = Path.Combine(directory, $"{i:D2}.segment");
             File.Delete(path);
             File.Delete(path + ".tmp");
+            File.Delete(path + ".hash");
         }
         File.Delete(ManifestPath);
         File.Delete(ManifestPath + ".tmp");

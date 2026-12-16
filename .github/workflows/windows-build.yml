@@ -111,3 +111,8 @@ jobs:
           HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           if [ "$GITHUB_SHA" != "$HEAD_SHA" ]; then echo 'A newer main build supersedes this preview'; exit 0; fi
           gh release create "v0.6.$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Lumen 0.6.$GITHUB_RUN_NUMBER • Windows preview" --notes-file ReleaseNotes.txt LumenSetup.exe Lumen-Windows-x64.7z SHA256SUMS.txt ReleaseNotes.txt
+          gh release view "v0.6.$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name,.size,.url] | @tsv'
+          mkdir check
+          gh release download "v0.6.$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" --dir check
+          cd check
+          sha256sum -c ../SHA256SUMS.txt
