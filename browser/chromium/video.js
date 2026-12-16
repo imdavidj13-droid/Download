@@ -99,7 +99,13 @@
       // or is waiting for metadata. Never guess from unrelated timeline posts.
       if(!key)return [];
       const found=[...timingSources(),...candidates.filter(c=>LumenMedia.isXVideoSource(c.url)&&Date.now()-c.seen<sourceTTL).map(c=>({...c,network:true}))];
-      const matched=[...new Map(found.filter(c=>LumenMedia.xMediaKey(c.url)===key&&allowedSource(c)).map(c=>[c.url,c])).values()];
+      const merged=new Map();
+      for(const item of found){
+        if(LumenMedia.xMediaKey(item.url)!==key||!allowedSource(item))continue;
+        const prior=merged.get(item.url);
+        merged.set(item.url,{...prior,...item,timing:!!(prior?.timing||item.timing),network:!!(prior?.network||item.network)});
+      }
+      const matched=[...merged.values()];
       const source=v.currentSrc||v.src||v.srcObject;
       if(matched.length&&source)xBindings.set(v,{key,source,post:postIdentity(v)});
       return matched;
