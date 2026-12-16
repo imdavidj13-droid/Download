@@ -101,6 +101,19 @@ try
     Check(QueuePolicy.Next(queued,new[]{high.Id},known,now)?.Id==firstQueued.Id,"Active or scheduled job selected incorrectly.");
     Check(QueuePolicy.Next(queued,new[]{high.Id,firstQueued.Id},known,now)==null,"Held or future job selected.");
     Check(QueuePolicy.Next(queued,new[]{high.Id,firstQueued.Id},known,now.AddHours(2))?.Id==future.Id,"Due schedule not selected.");
+    using(var message=new MemoryStream())
+    {
+        var req=new BrowserRequest(1,"download","https://example.com/video.mp4");
+        Check(BrowserProtocol.Valid(req),"Valid browser request rejected.");
+        await BrowserProtocol.Write(message,req,CancellationToken.None);
+        message.Position=0;
+        Check(await BrowserProtocol.Read<BrowserRequest>(message,CancellationToken.None)==req,"Native message round trip failed.");
+        Check(!BrowserProtocol.Valid(new BrowserRequest(1,"download","file:///C:/test")),"Non-HTTP URL accepted.");
+        Check(!BrowserProtocol.Valid(new BrowserRequest(1,"download","https://user:password@example.com/file")),"Embedded credentials accepted.");
+        Check(!BrowserProtocol.Valid(new BrowserRequest(2,"ping")),"Unsupported protocol accepted.");
+        using var oversized=new MemoryStream(new byte[]{0,0,1,0});
+        try{await BrowserProtocol.Read<BrowserRequest>(oversized,CancellationToken.None);throw new Exception("Oversized native message accepted.");}catch(FormatException){}
+    }
     await SegmentedSmoke.Run(folder,settings);
     Console.WriteLine("Settings, history, HTTP, restart recovery and segmented smoke checks passed.");
 }
