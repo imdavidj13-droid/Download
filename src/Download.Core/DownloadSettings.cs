@@ -4,6 +4,11 @@ public sealed record DownloadSettings
 {
     public int SchemaVersion {get;init;} = 1;
     public string Destination {get;init;} = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    public int GlobalKiB {get;init;}
+    public Dictionary<string,int> SiteLimits {get;init;}=new();
+    public string ProxyUrl {get;init;}="";
+    public bool AudioDefault {get;init;}
+    public bool CopyAudio {get;init;}=true;
     public string FfmpegPath {get;init;} = "";
     public int PreferredHeight {get;init;} = 0;
     public bool BrowserIntegration {get;init;} = true;
@@ -27,6 +32,10 @@ public sealed record DownloadSettings
     public bool Cards {get;init;} = false;
     public DownloadSettings Validate()
     {
+        if(GlobalKiB is <0 or >1000000 || SiteLimits==null || SiteLimits.Any(p=>Uri.CheckHostName(p.Key)==UriHostNameType.Unknown||p.Value is <1 or >32))
+            throw new FormatException("Invalid bandwidth or website connection limit.");
+        if(ProxyUrl!=""&&(!Uri.TryCreate(ProxyUrl,UriKind.Absolute,out var proxy)||proxy.Scheme is not ("http" or "https" or "socks5")||proxy.UserInfo!=""||proxy.PathAndQuery!="/"||proxy.Fragment!=""))
+            throw new FormatException("Enter a proxy address without credentials or path.");
         if(PreferredHeight is <0 or >8640 || FfmpegPath is null ||
            (FfmpegPath.Length>0 && (!Path.IsPathFullyQualified(FfmpegPath) || FfmpegPath.StartsWith(@"\\") ||
             !Path.GetFileName(FfmpegPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))))

@@ -9,6 +9,7 @@ public sealed record TransferProgress(long Received,long? Total,double BytesPerS
 public sealed class HttpTransfer
 {
     readonly Uri uri;
+    readonly Guid Id;
     public string Destination {get;}
     public string PartialPath {get;}
     string? strongTag;
@@ -20,7 +21,7 @@ public sealed class HttpTransfer
     public HttpTransfer(Uri source,string destination,Guid? transferId=null)
     {
         if(source.Scheme is not ("http" or "https")||!string.IsNullOrEmpty(source.UserInfo))throw new ArgumentException("Only HTTP(S) URLs without embedded credentials are supported.");
-        uri=source;Destination=destination;PartialPath=destination+"."+(transferId??Guid.NewGuid()).ToString("N")+".part";
+        Id=transferId??Guid.NewGuid();uri=source;Destination=destination;PartialPath=destination+"."+Id.ToString("N")+".part";
         RecoverCheckpoint();
     }
     void RecoverCheckpoint()
@@ -28,7 +29,7 @@ public sealed class HttpTransfer
         try
         {
             if(!File.Exists(CheckpointPath)||!File.Exists(PartialPath))return;
-            var cp=JsonSerializer.Deserialize<Checkpoint>(File.ReadAllText(CheckpointPath));
+            var cp=JsonSerializer.Deserialize<Checkpoint>(LocalSecrets.Open(File.ReadAllText(CheckpointPath)));
             if(cp is null||cp.Source!=uri.AbsoluteUri||cp.Bytes<0||cp.Total<cp.Bytes||
                new FileInfo(PartialPath).Length<cp.Bytes||!Uri.TryCreate(cp.Effective,UriKind.Absolute,out var effective)||
                !EntityTagHeaderValue.TryParse(cp.Tag,out var tag)||tag.IsWeak||tag.Tag=="*")return;
@@ -46,7 +47,7 @@ public sealed class HttpTransfer
         if(strongTag is null||representation is null)return;
         file.Flush(flushToDisk:true);
         var cp=new Checkpoint(uri.AbsoluteUri,representation.AbsoluteUri,strongTag,previousTotal,received);
-        File.WriteAllText(CheckpointPath+".tmp",JsonSerializer.Serialize(cp));
+        File.WriteAllText(CheckpointPath+".tmp",LocalSecrets.Seal(JsonSerializer.Serialize(cp)));
         File.Move(CheckpointPath+".tmp",CheckpointPath,true);
         RecoverableBytes=received;
     }
@@ -54,7 +55,7 @@ public sealed class HttpTransfer
     {
         settings.Validate();
         Directory.CreateDirectory(Path.GetDirectoryName(Destination)!);
-        using var handler=new HttpClientHandler{UseProxy=settings.UseSystemProxy,AutomaticDecompression=DecompressionMethods.None,UseCookies=false};
+        using var handler=new HttpClientHandler{UseProxy=settings.UseSystemProxy||settings.ProxyUrl!="",Proxy=settings.ProxyUrl==""?null:new System.Net.WebProxy(settings.ProxyUrl),AutomaticDecompression=DecompressionMethods.None,UseCookies=false};
         using var client=new HttpClient(handler){Timeout=Timeout.InfiniteTimeSpan};
         var segmented=new SegmentedTransfer(uri,PartialPath,Destination);
         // Existing single-stream checkpoints retain their original resume path.
@@ -78,6 +79,7 @@ public sealed class HttpTransfer
         using var request=new HttpRequestMessage(HttpMethod.Get,uri);
         request.Headers.AcceptEncoding.ParseAdd("identity");
         if(offset>0){request.Headers.Range=new RangeHeaderValue(offset,null);request.Headers.IfRange=new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(strongTag!));}
+        using var slot=await TransferLimits.Acquire(uri,settings,cancellation).ConfigureAwait(false);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(settings.IdleTimeoutSeconds));
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
@@ -118,6 +120,7 @@ public sealed class HttpTransfer
                 int count=await source.ReadAsync(buffer.AsMemory(),timeout.Token).ConfigureAwait(false);
                 timeout.CancelAfter(Timeout.InfiniteTimeSpan);
                 if(count==0)break;
+                await TransferLimits.Pace(count,settings,cancellation).ConfigureAwait(false);
                 received+=count;
                 if(total.HasValue&&received>total.Value){InvalidateCheckpoint();throw new IOException("Response exceeds expected length.");}
                 await output.WriteAsync(buffer.AsMemory(0,count),cancellation).ConfigureAwait(false);
@@ -141,5 +144,5 @@ public sealed class HttpTransfer
         try{File.Delete(CheckpointPath);}catch(IOException){}catch(UnauthorizedAccessException){}
         report(new(received,received,0));
     }
-    public void DiscardPartial(){new SegmentedTransfer(uri,PartialPath,Destination).Discard();InvalidateCheckpoint();File.Delete(PartialPath);File.Delete(CheckpointPath+".tmp");}
+    public void DiscardPartial(){MediaCache.Discard(MediaCache.Location(Destination,Id));new SegmentedTransfer(uri,PartialPath,Destination).Discard();InvalidateCheckpoint();File.Delete(PartialPath);File.Delete(CheckpointPath+".tmp");}
 }

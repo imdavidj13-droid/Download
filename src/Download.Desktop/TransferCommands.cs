@@ -29,7 +29,7 @@ public sealed partial class MainWindow
                 transfers.Add(item.Id,transfer);
                 if(File.Exists(item.Destination)){items[index]=item with{State=TransferState.Failed,Error="Destination already exists; original file will not be overwritten."};continue;}
                 var bytes=transfer.RecoverableBytes;
-                items[index]=item with{State=item.State==TransferState.Downloading?TransferState.Paused:item.State,StartRequested=item.State==TransferState.Queued&&item.StartRequested,Progress=item.Bytes>0?(int)Math.Clamp(100.0*bytes/item.Bytes,0,99):0,Speed="—",Remaining="—"};
+                items[index]=item with{State=item.State==TransferState.Downloading?TransferState.Paused:item.State,StartRequested=item.State==TransferState.Queued&&item.StartRequested,Progress=item.Media!=null?item.Progress:item.Bytes>0?(int)Math.Clamp(100.0*bytes/item.Bytes,0,99):0,Speed="—",Remaining="—"};
             }
             catch(Exception){items[index]=item with{State=TransferState.Failed,Error="Saved transfer cannot be restored."};}
         }
@@ -74,7 +74,7 @@ public sealed partial class MainWindow
                 if(closing)return;
                 int preferred=p.PreferredHeight==0?0:Array.FindIndex(choices,x=>x.Height<=p.PreferredHeight);
                 var quality=new ComboBox{Header="Video quality",ItemsSource=choices.Select(x=>x.Label).ToArray(),SelectedIndex=preferred<0?choices.Length-1:preferred};
-                var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=0};
+                var output=new ComboBox{Header="Save as",ItemsSource=new[]{"MP4 video","M4A audio only"},SelectedIndex=p.AudioDefault?1:0};
                 var panel=new StackPanel{Spacing=12};
                 panel.Children.Add(quality);panel.Children.Add(output);
                 var picker=new ContentDialog{XamlRoot=root.XamlRoot,Title="Download stream",Content=panel,PrimaryButtonText="Add",CloseButtonText="Cancel"};
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
             });
             var item=items.First(i=>i.Id==id);
             if(item.Media is {} media)
-                await Task.Run(()=>MediaTransfer.Run(new Uri(item.Source),transfer.Destination,media,settings,Report,cts.Token));
+                await Task.Run(()=>MediaTransfer.Run(new Uri(item.Source),transfer.Destination,media,settings,Report,cts.Token,id));
             else await transfer.RunAsync(settings,Report,cts.Token);
             Update(id,i=>i with{State=TransferState.Completed,StartRequested=false,Progress=100,Speed="—",Remaining="—",Bytes=new FileInfo(transfer.Destination).Length,Size=FormatBytes(new FileInfo(transfer.Destination).Length)});
             NotifyTransfer(id,false);

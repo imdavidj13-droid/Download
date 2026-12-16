@@ -46,6 +46,7 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
         using var request = new HttpRequestMessage(HttpMethod.Get, source);
         request.Headers.Range = new RangeHeaderValue(0, 0);
         request.Headers.AcceptEncoding.ParseAdd("identity");
+        using var slot=await TransferLimits.Acquire(source,settings,token).ConfigureAwait(false);
         using var deadline = Deadline(token, settings.IdleTimeoutSeconds);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         var range = response.Content.Headers.ContentRange;
@@ -73,13 +74,14 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
         if (Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Unexpected segment directory reparse point.");
         Manifest? old = null;
-        try { if (File.Exists(ManifestPath)) old = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(ManifestPath)); }
+        try { if (File.Exists(ManifestPath)) old = JsonSerializer.Deserialize<Manifest>(LocalSecrets.Open(File.ReadAllText(ManifestPath))); }
         catch (JsonException) { }
+        if(old is {Count:>=2 and <=32} && (manifest with{Count=old.Count})==old)manifest=old;
         if (!settings.ResumePartial || manifest != old) Discard();
         Directory.CreateDirectory(directory);
         using (var output = new FileStream(ManifestPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(output, manifest);
+            output.Write(System.Text.Encoding.UTF8.GetBytes(LocalSecrets.Seal(JsonSerializer.Serialize(manifest))));
             output.Flush(true);
         }
         File.Move(ManifestPath + ".tmp", ManifestPath, true);
@@ -138,7 +140,11 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
             catch (RangeRejectedException) { Interlocked.Exchange(ref rejected, 1); linked.Cancel(); throw; }
             catch { linked.Cancel(); throw; }
         }
-        try { await Task.WhenAll(parts.Select(Work)).ConfigureAwait(false); }
+        try
+        {
+            await Parallel.ForEachAsync(parts,new ParallelOptions{MaxDegreeOfParallelism=settings.ConnectionsPerFile,CancellationToken=token},
+                async (part,_)=>await Work(part)).ConfigureAwait(false);
+        }
         catch when (Volatile.Read(ref rejected) != 0 && !token.IsCancellationRequested)
         {
             Discard();
@@ -170,6 +176,7 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
         request.Headers.Range = new RangeHeaderValue(part.Start, part.End);
         request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(manifest.Tag));
         request.Headers.AcceptEncoding.ParseAdd("identity");
+        using var slot=await TransferLimits.Acquire(source,settings,token).ConfigureAwait(false);
         using var deadline = Deadline(token, settings.IdleTimeoutSeconds);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) throw new RangeRejectedException();
@@ -193,6 +200,7 @@ internal sealed class SegmentedTransfer(Uri source, string partialPath, string d
                 int count = await input.ReadAsync(buffer, deadline.Token).ConfigureAwait(false);
                 deadline.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (count == 0) break;
+                await TransferLimits.Pace(count,settings,token).ConfigureAwait(false);
                 received += count;
                 if (received > part.Length) throw new RangeRejectedException();
                 await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);

@@ -11,9 +11,9 @@ try
     var store=new SettingsStore(folder);
     var settings=new DownloadSettings{Destination=folder,MaxActive=4,ConnectionsPerFile=1,RetryCount=0,IdleTimeoutSeconds=10,UseSystemProxy=false};
     store.Save(settings);
-    Check(new SettingsStore(folder).Current==settings,"Settings round-trip failed.");
+    Check(SettingsStore.Serialize(new SettingsStore(folder).Current)==SettingsStore.Serialize(settings),"Settings round-trip failed.");
     try{store.Save(settings with{MaxActive=0});throw new Exception("Invalid settings accepted.");}catch(FormatException){}
-    Check(new SettingsStore(folder).Current==settings,"Invalid settings modified stored settings.");
+    Check(SettingsStore.Serialize(new SettingsStore(folder).Current)==SettingsStore.Serialize(settings),"Invalid settings modified stored settings.");
     var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
     try
     {

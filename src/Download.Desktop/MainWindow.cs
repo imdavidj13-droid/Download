@@ -133,7 +133,7 @@ public sealed partial class MainWindow : Window
         {
             details.Children.Add(new TextBlock{Text=s.Name,TextWrapping=TextWrapping.Wrap,FontSize=16,Foreground=B("text")});
             details.Children.Add(Progress(s));
-            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":s.Source)})
+            foreach(var value in new[]{("Status",s.State.ToString()),("Size",s.Size),("Speed",s.Speed),("Time left",s.Remaining),("Category",s.Category),("Priority",s.Priority.ToString()),("Scheduled",s.NotBefore?.ToLocalTime().ToString("g")??"Not scheduled"),("Source",string.IsNullOrEmpty(s.Source)?"Not available":Uri.TryCreate(s.Source,UriKind.Absolute,out var address)?address.Host:"Unavailable")})
             {details.Children.Add(T(value.Item1,"mutedText",12));details.Children.Add(new TextBlock{Text=value.Item2,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});}
             if(s.Destination is not null) details.Children.Add(new TextBlock{Text=s.Destination,TextWrapping=TextWrapping.Wrap,Foreground=B("text")});
             if(s.Error is not null) details.Children.Add(new TextBlock{Text=s.Error,TextWrapping=TextWrapping.Wrap,Foreground=B("error")});

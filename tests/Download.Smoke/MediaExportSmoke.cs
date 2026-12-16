@@ -30,6 +30,7 @@ static class MediaExportSmoke
         using var server=new TcpListener(IPAddress.Loopback,0);
         server.Start();
         var origin=new Uri($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/");
+        var requests=new System.Collections.Concurrent.ConcurrentDictionary<string,int>();
         async Task Serve()
         {
             while(true)
@@ -40,6 +41,7 @@ static class MediaExportSmoke
                 var request=await input.ReadLineAsync(token);
                 var file=Path.GetFileName(request!.Split(' ')[1]);
                 while(await input.ReadLineAsync(token) is {Length:>0}){}
+                requests.AddOrUpdate(file,1,(_,n)=>n+1);
                 var bytes=File.ReadAllBytes(Path.Combine(folder,file));
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n"),token);
                 await stream.WriteAsync(bytes,token);
@@ -54,7 +56,24 @@ static class MediaExportSmoke
                 var choice=(await MediaManifest.Read(source,settings,token)).Single();
                 var selection=new MediaSelection(0,choice.Height,choice.Rate,audio);
                 var reports=new List<TransferProgress>();
-                await MediaTransfer.Run(source,Path.Combine(folder,name),selection,settings,reports.Add,token);
+                var job=Guid.NewGuid();
+                string? first=null;
+                if(!audio)
+                {
+                    using var pause=CancellationTokenSource.CreateLinkedTokenSource(token);
+                    try
+                    {
+                        await MediaTransfer.Run(source,Path.Combine(folder,name),selection,settings,p=>{
+                            if(p.Percent>0)pause.Cancel();
+                        },pause.Token,job);
+                        throw new Exception("Stream failed to pause.");
+                    }
+                    catch(OperationCanceledException) when(pause.IsCancellationRequested){}
+                    first=path.EndsWith("mpd")?"init-stream0.m4s":"example0.ts";
+                }
+                await MediaTransfer.Run(source,Path.Combine(folder,name),selection,settings,reports.Add,token,job);
+                if(first!=null&&requests[first]!=1)throw new Exception("Completed segment downloaded twice.");
+                if(first!=null)Console.WriteLine("Verified recovery for "+path);
                 var streams=await Tool(probe,"-v error -show_entries stream=codec_type -of csv=p=0 "+name);
                 if(!streams.Contains("audio")||streams.Contains("video")==audio||reports.Last().Percent!=98||
                     Directory.EnumerateDirectories(folder,".lumen-*").Any())throw new Exception("Stream export failed: "+name);

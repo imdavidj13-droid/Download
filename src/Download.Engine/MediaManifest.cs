@@ -24,7 +24,8 @@ public static class MediaManifest
 
     public static async Task<MediaChoice[]> Read(Uri source, DownloadSettings settings, CancellationToken token)
     {
-        using var client = new HttpClient(new HttpClientHandler { UseCookies=false, UseProxy=settings.UseSystemProxy,
+        using var slot=await TransferLimits.Acquire(source,settings,token).ConfigureAwait(false);
+        using var client = new HttpClient(new HttpClientHandler { UseCookies=false, UseProxy=settings.UseSystemProxy||settings.ProxyUrl!="",Proxy=settings.ProxyUrl==""?null:new System.Net.WebProxy(settings.ProxyUrl),
             AutomaticDecompression=System.Net.DecompressionMethods.All })
             { MaxResponseContentBufferSize=4194304, Timeout=TimeSpan.FromSeconds(settings.IdleTimeoutSeconds) };
         using var response = await client.GetAsync(source,token).ConfigureAwait(false);

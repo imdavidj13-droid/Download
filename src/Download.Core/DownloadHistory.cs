@@ -61,7 +61,7 @@ public sealed class DownloadHistory
         var payload=cmd.Parameters.Add("$payload",SqliteType.Text);
         for(int i=0;i<items.Count;i++)
         {
-            id.Value=items[i].Id.ToString("D");position.Value=i;payload.Value=JsonSerializer.Serialize(items[i]);
+            id.Value=items[i].Id.ToString("D");position.Value=i;payload.Value=LocalSecrets.Seal(JsonSerializer.Serialize(items[i]));
             cmd.ExecuteNonQuery();
         }
     }
@@ -75,7 +75,7 @@ public sealed class DownloadHistory
             var list=new List<DownloadItem>();
             while(reader.Read())
             {
-                var item=JsonSerializer.Deserialize<DownloadItem>(reader.GetString(1))??throw new FormatException("Empty record.");
+                var item=JsonSerializer.Deserialize<DownloadItem>(LocalSecrets.Open(reader.GetString(1)))??throw new FormatException("Empty record.");
                 if(item.Id.ToString("D")!=reader.GetString(0))throw new FormatException("Record identity mismatch.");
                 list.Add(item);
             }
